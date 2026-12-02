@@ -315,7 +315,7 @@ function __archShell(info, job, body) {
     + 'table{border-collapse:collapse;width:100%}'
     + 'td,th{padding:5px 7px;vertical-align:top;text-align:left}'
     + '.meta td{border-bottom:1px solid #e3e3e3}.meta td.k{color:#666;width:32%}'
-    + '.list th{background:#04342C;color:#fff;font-size:9.5pt}.list td{border-bottom:1px solid #e3e3e3;font-size:9.5pt}'
+    + '.list th{color:#04342C;font-size:9.5pt;border-bottom:1.5px solid #04342C}.list td{border-bottom:1px solid #e3e3e3;font-size:9.5pt}'
     + '.sec td{background:#EEF3F1;font-weight:bold;color:#04342C;font-size:9.5pt}'
     + '.badge{display:inline-block;padding:2px 7px;border-radius:4px;font-weight:bold;font-size:8.5pt;white-space:nowrap}'
     + '.box{background:#f5f5f2;border-radius:6px;padding:9px 11px;white-space:pre-wrap}'
