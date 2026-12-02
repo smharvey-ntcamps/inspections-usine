@@ -9,7 +9,7 @@
  *   1. met le formulaire en file d'attente (dossier Google Drive, aucune perte possible) ;
  *   2. lui donne un numéro par type de formulaire et par année (0001, 0002, …) ;
  *   3. fabrique le PDF (ou reprend celui envoyé par l'appli pour l'accident et le registre) ;
- *   4. le classe dans SharePoint : 5000_Usine / Formulaires / <année> / <type> / <n°>_<type>_<date>_<personne>.pdf
+ *   4. le classe dans SharePoint : 5000_Usine / Formulaires / <année> / <type> / <date>_<n°>_<type>_<personne>.pdf
  *      (seulement quand l'accès Microsoft est configuré — voir __archConfigurer) ;
  *   5. avise Francis Lalancette par courriel quand le formulaire contient des non-conformités
  *      (lien et chemin SharePoint ; PDF en pièce jointe tant que SharePoint n'est pas actif) ;
@@ -159,7 +159,7 @@ function __archRun(job, file) {
   if (!job.number) {
     job.year = info.year;
     job.number = __archNextNumber(info.kind, info.year);
-    job.filename = __archPad(job.number) + '_' + ARCH_KINDS[info.kind].code + '_' + info.dateIso + '_' + __archSlug(info.person || 'Inconnu') + '.pdf';
+    job.filename = info.dateIso + '_' + __archPad(job.number) + '_' + ARCH_KINDS[info.kind].code + '_' + __archSlug(info.person || 'Inconnu') + '.pdf';
     save();
   }
   var kindDef = ARCH_KINDS[info.kind];
@@ -645,7 +645,7 @@ function __archTestPdfs() {
     job.number = 9000 + i;
     var info = __archDescribe(job);
     job.year = info.year;
-    job.filename = 'TEST_' + __archPad(job.number) + '_' + ARCH_KINDS[info.kind].code + '_' + info.dateIso + '_' + __archSlug(info.person) + '.pdf';
+    job.filename = 'TEST_' + info.dateIso + '_' + __archPad(job.number) + '_' + ARCH_KINDS[info.kind].code + '_' + __archSlug(info.person) + '.pdf';
     out.createFile(__archPdf(job, info));
   });
   Logger.log('PDF de test créés dans le dossier Google Drive : ' + ARCH.TEST_FOLDER + ' — ' + out.getUrl());
