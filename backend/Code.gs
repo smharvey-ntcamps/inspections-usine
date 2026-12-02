@@ -375,12 +375,25 @@ function doPost(e) {
       ]);
     });
  
+    // Archivage PDF (Archive.gs). Quand SharePoint est actif, l'avis à Michael part après le classement,
+    // avec le lien direct vers le PDF ; sinon, avis habituel (différé d'une minute, sans lien).
+    var __cqSpOn = false; try { __cqSpOn = __archSpEnabled(); } catch(__eSp) {}
+    var __cqNotQueued = [];
+    if (visits.length > oldVisitCount) {
+      visits.slice(oldVisitCount).forEach(function(v) {
+        var __cqMail = null;
+        if (__cqSpOn) { try { __cqMail = __cqMailParts({ unit: m.unit, type: m.type }, v); } catch(__eB) {} }
+        var __ok = __archEnqueue('cq', { unit: m.unit, type: m.type, visit: v,
+          notify: __cqMail ? { to: __cqMail.to, name: 'Camps NT – Usine', subject: __cqMail.subject, html: __cqMail.html } : null });
+        if (!__cqMail || !__ok) __cqNotQueued.push(v);
+      });
+    }
     // ── NOTIFICATION COURRIEL — Contrôle qualité terminé (différé, comme F03) ──
     try {
-      if (visits.length > oldVisitCount) {
+      if (__cqNotQueued.length) {
         var propsCQ = PropertiesService.getScriptProperties();
         var pendingCQ = JSON.parse(propsCQ.getProperty('pending_cq') || '[]');
-        visits.slice(oldVisitCount).forEach(function(v) {
+        __cqNotQueued.forEach(function(v) {
           pendingCQ.push({ unit: m.unit, type: m.type, visit: v });
         });
         propsCQ.setProperty('pending_cq', JSON.stringify(pendingCQ));
@@ -391,12 +404,6 @@ function doPost(e) {
       }
     } catch(errMailCQ) {
       Logger.log('Erreur mise en file notification CQ: ' + errMailCQ.toString());
-    }
-    // Archivage PDF de chaque phase terminée (Archive.gs)
-    if (visits.length > oldVisitCount) {
-      visits.slice(oldVisitCount).forEach(function(v) {
-        __archEnqueue('cq', { unit: m.unit, type: m.type, visit: v });
-      });
     }
 
     return ContentService.createTextOutput(JSON.stringify({status:'ok'}))
@@ -448,15 +455,21 @@ function doPost(e) {
     ]);
     sheet.getRange(rowIndex, 1).setNumberFormat('@STRING@');
     sheet.getRange(rowIndex, 2).setNumberFormat('@STRING@');
-    var props = PropertiesService.getScriptProperties();
-    var pending = JSON.parse(props.getProperty('pending_f03') || '[]');
-    pending.push(String(payload.id));
-    props.setProperty('pending_f03', JSON.stringify(pending));
-    ScriptApp.newTrigger('onF03Submitted')
-      .timeBased()
-      .after(1 * 60 * 1000)
-      .create();
-    __archEnqueue('f03', payload); // Archivage PDF (Archive.gs)
+    // Archivage PDF (Archive.gs). Quand SharePoint est actif, l'avis à Michael part après le classement,
+    // avec le lien direct vers le PDF ; sinon, avis habituel (différé d'une minute, sans lien).
+    var __f03SpOn = false; try { __f03SpOn = __archSpEnabled(); } catch(__eSp) {}
+    var __f03Mail = __f03SpOn ? __f03MailParts(payload) : null;
+    var __f03Queued = __archEnqueue('f03', __f03Mail ? Object.assign({}, payload, { notify: { to: __f03Mail.to, name: 'Camps NT – Usine', subject: __f03Mail.subject, html: __f03Mail.html } }) : payload);
+    if (!__f03Mail || !__f03Queued) {
+      var props = PropertiesService.getScriptProperties();
+      var pending = JSON.parse(props.getProperty('pending_f03') || '[]');
+      pending.push(String(payload.id));
+      props.setProperty('pending_f03', JSON.stringify(pending));
+      ScriptApp.newTrigger('onF03Submitted')
+        .timeBased()
+        .after(1 * 60 * 1000)
+        .create();
+    }
     return ContentService.createTextOutput(JSON.stringify({status:'ok'}))
       .setMimeType(ContentService.MimeType.JSON);
   }
@@ -515,42 +528,12 @@ function onF03Submitted(e) {
       if (!row) return;
       var data = {};
       headers.forEach(function(h, i) { data[h] = row[i]; });
-      var elements = '';
-      try { elements = JSON.parse(data['elements'] || '[]').join(' · '); } catch(ex) { elements = data['elements'] || ''; }
-      var destinataires = 'mdrolet@ntcamps.com';
-      var sujet = '📝 Nouvelle modification aux plans — Unité ' + (data['unite'] || 'N/A');
-      var corpsHTML = '<div style="font-family:Arial,sans-serif;max-width:600px;margin:0 auto">'
-        + '<div style="background:#0D3560;padding:20px;border-radius:8px 8px 0 0">'
-        + '<h2 style="color:#fff;margin:0;font-size:18px">📝 F03 — Nouvelle modification aux plans</h2>'
-        + '<p style="color:rgba(255,255,255,0.7);margin:5px 0 0;font-size:13px">Camps NT - Usine</p>'
-        + '</div>'
-        + '<div style="background:#fff;padding:24px;border:1px solid #e0e0e0;border-top:none;border-radius:0 0 8px 8px">'
-        + '<table style="width:100%;border-collapse:collapse">'
-        + '<tr><td style="padding:8px 0;border-bottom:1px solid #f0f0f0;width:40%"><strong style="color:#555;font-size:13px">Soumis par</strong></td>'
-        + '<td style="padding:8px 0;border-bottom:1px solid #f0f0f0;font-size:14px">' + (data['nom'] || 'N/A') + '</td></tr>'
-        + '<tr><td style="padding:8px 0;border-bottom:1px solid #f0f0f0"><strong style="color:#555;font-size:13px">Date</strong></td>'
-        + '<td style="padding:8px 0;border-bottom:1px solid #f0f0f0;font-size:14px">' + (data['date'] || 'N/A') + '</td></tr>'
-        + '<tr><td style="padding:8px 0;border-bottom:1px solid #f0f0f0"><strong style="color:#555;font-size:13px">Numero unite</strong></td>'
-        + '<td style="padding:8px 0;border-bottom:1px solid #f0f0f0;font-size:14px">' + (data['unite'] || 'N/A') + '</td></tr>'
-        + '<tr><td style="padding:8px 0;border-bottom:1px solid #f0f0f0"><strong style="color:#555;font-size:13px">Numéro de page</strong></td>'
-        + '<td style="padding:8px 0;border-bottom:1px solid #f0f0f0;font-size:14px">' + (data['page'] || 'N/A') + '</td></tr>'
-        + '<tr><td style="padding:8px 0;border-bottom:1px solid #f0f0f0;vertical-align:top"><strong style="color:#555;font-size:13px">Éléments concernés</strong></td>'
-        + '<td style="padding:8px 0;border-bottom:1px solid #f0f0f0;font-size:14px">' + (elements || 'N/A') + '</td></tr>'
-        + '</table>'
-        + '<div style="margin-top:16px">'
-        + '<strong style="color:#555;font-size:13px">Description</strong>'
-        + '<div style="margin-top:8px;padding:12px;background:#f8f8f8;border-radius:6px;font-size:14px;line-height:1.6;color:#333">'
-        + (data['description'] || 'N/A')
-        + '</div></div>'
-        + (data['schema'] ? '<div style="margin-top:16px"><strong style="color:#555;font-size:13px">Schema</strong><div style="margin-top:8px"><img src="' + data['schema'] + '" style="width:100%;border:1px solid #e0e0e0;border-radius:6px"></div></div>' : '')
-        + '<div style="margin-top:16px;padding:12px;background:#f0f7ff;border-radius:6px;text-align:center">'
-        + '<a href="https://smharvey-ntcamps.github.io/inspections-usine/" style="color:#0D3560;font-size:13px;font-weight:bold;text-decoration:none">Consulter dans l application</a>'
-        + '</div>'
-        + '</div></div>';
+      var __mp = __f03MailParts(data);
+      var destinataires = __mp.to;
       MailApp.sendEmail({
         to: destinataires,
-        subject: sujet,
-        htmlBody: corpsHTML
+        subject: __mp.subject,
+        htmlBody: __mp.html
       });
       Logger.log('Notification F03 envoyée pour ' + f03Id + ' à ' + destinataires);
     });
@@ -560,6 +543,45 @@ function onF03Submitted(e) {
   }
 }
  
+
+// Courriel F03 (Michael Drolet) — utilisé par onF03Submitted et par l'archivage (lien SharePoint)
+function __f03MailParts(data) {
+  var elements = '';
+  if (Array.isArray(data['elements'])) { elements = data['elements'].join(' · '); }
+  else { try { elements = JSON.parse(data['elements'] || '[]').join(' · '); } catch(ex) { elements = data['elements'] || ''; } }
+  var destinataires = 'mdrolet@ntcamps.com';
+  var sujet = '📝 Nouvelle modification aux plans — Unité ' + (data['unite'] || 'N/A');
+  var corpsHTML = '<div style="font-family:Arial,sans-serif;max-width:600px;margin:0 auto">'
+    + '<div style="background:#0D3560;padding:20px;border-radius:8px 8px 0 0">'
+    + '<h2 style="color:#fff;margin:0;font-size:18px">📝 F03 — Nouvelle modification aux plans</h2>'
+    + '<p style="color:rgba(255,255,255,0.7);margin:5px 0 0;font-size:13px">Camps NT - Usine</p>'
+    + '</div>'
+    + '<div style="background:#fff;padding:24px;border:1px solid #e0e0e0;border-top:none;border-radius:0 0 8px 8px">'
+    + '<table style="width:100%;border-collapse:collapse">'
+    + '<tr><td style="padding:8px 0;border-bottom:1px solid #f0f0f0;width:40%"><strong style="color:#555;font-size:13px">Soumis par</strong></td>'
+    + '<td style="padding:8px 0;border-bottom:1px solid #f0f0f0;font-size:14px">' + (data['nom'] || 'N/A') + '</td></tr>'
+    + '<tr><td style="padding:8px 0;border-bottom:1px solid #f0f0f0"><strong style="color:#555;font-size:13px">Date</strong></td>'
+    + '<td style="padding:8px 0;border-bottom:1px solid #f0f0f0;font-size:14px">' + (data['date'] || 'N/A') + '</td></tr>'
+    + '<tr><td style="padding:8px 0;border-bottom:1px solid #f0f0f0"><strong style="color:#555;font-size:13px">Numero unite</strong></td>'
+    + '<td style="padding:8px 0;border-bottom:1px solid #f0f0f0;font-size:14px">' + (data['unite'] || 'N/A') + '</td></tr>'
+    + '<tr><td style="padding:8px 0;border-bottom:1px solid #f0f0f0"><strong style="color:#555;font-size:13px">Numéro de page</strong></td>'
+    + '<td style="padding:8px 0;border-bottom:1px solid #f0f0f0;font-size:14px">' + (data['page'] || 'N/A') + '</td></tr>'
+    + '<tr><td style="padding:8px 0;border-bottom:1px solid #f0f0f0;vertical-align:top"><strong style="color:#555;font-size:13px">Éléments concernés</strong></td>'
+    + '<td style="padding:8px 0;border-bottom:1px solid #f0f0f0;font-size:14px">' + (elements || 'N/A') + '</td></tr>'
+    + '</table>'
+    + '<div style="margin-top:16px">'
+    + '<strong style="color:#555;font-size:13px">Description</strong>'
+    + '<div style="margin-top:8px;padding:12px;background:#f8f8f8;border-radius:6px;font-size:14px;line-height:1.6;color:#333">'
+    + (data['description'] || 'N/A')
+    + '</div></div>'
+    + (data['schema'] ? '<div style="margin-top:16px"><strong style="color:#555;font-size:13px">Schema</strong><div style="margin-top:8px"><img src="' + data['schema'] + '" style="width:100%;border:1px solid #e0e0e0;border-radius:6px"></div></div>' : '')
+    + '<div style="margin-top:16px;padding:12px;background:#f0f7ff;border-radius:6px;text-align:center">'
+    + '<a href="https://smharvey-ntcamps.github.io/inspections-usine/" style="color:#0D3560;font-size:13px;font-weight:bold;text-decoration:none">Consulter dans l application</a>'
+    + '</div>'
+    + '</div></div>';
+  return { to: destinataires, subject: sujet, html: corpsHTML };
+}
+
 // ═══════════════════════════════════════════════════════════
 // NOTIFICATION COURRIEL — Contrôle qualité terminé
 // ═══════════════════════════════════════════════════════════
@@ -588,7 +610,7 @@ function onCQTerminated(e) {
 }
 
 // ═══════════════════════════════════════════════════════════
-function envoyerNotificationCQ(m, v) {
+function __cqMailParts(m, v) {
   var phLabel = {avant:'Avant les travaux', pendant:'Pendant les travaux', apres:'Après les travaux'}[v.phase] || v.phase;
   var sc = v.scores || {};
   var destinataires = 'mdrolet@ntcamps.com';
@@ -648,10 +670,17 @@ function envoyerNotificationCQ(m, v) {
     + '</div>'
     + '</div></div>';
  
+  return { to: destinataires, subject: sujet, html: corpsHTML };
+}
+
+function envoyerNotificationCQ(m, v) {
+  var __mp = __cqMailParts(m, v);
+  var destinataires = __mp.to;
+  var phLabel = {avant:'Avant les travaux', pendant:'Pendant les travaux', apres:'Après les travaux'}[v.phase] || v.phase;
   MailApp.sendEmail({
     to: destinataires,
-    subject: sujet,
-    htmlBody: corpsHTML
+    subject: __mp.subject,
+    htmlBody: __mp.html
   });
   Logger.log('Notification CQ envoyée pour ' + m.unit + ' (' + phLabel + ') à ' + destinataires);
 }
