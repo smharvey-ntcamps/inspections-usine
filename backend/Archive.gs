@@ -9,7 +9,7 @@
  *   1. met le formulaire en file d'attente (dossier Google Drive, aucune perte possible) ;
  *   2. lui donne un numéro par type de formulaire et par année (0001, 0002, …) ;
  *   3. fabrique le PDF (ou reprend celui envoyé par l'appli pour l'accident et le registre) ;
- *   4. le classe dans SharePoint : 5000_Usine / Formulaires / <année> / <type> / <n°>_<date>_<personne>.pdf
+ *   4. le classe dans SharePoint : 5000_Usine / Formulaires / <année> / <type> / <n°>_<type>_<date>_<personne>.pdf
  *      (seulement quand l'accès Microsoft est configuré — voir __archConfigurer) ;
  *   5. avise Francis Lalancette par courriel quand le formulaire contient des non-conformités
  *      (lien et chemin SharePoint ; PDF en pièce jointe tant que SharePoint n'est pas actif) ;
@@ -44,18 +44,18 @@ var ARCH = {
 
 // Un dossier SharePoint par type de formulaire
 var ARCH_KINDS = {
-  insp_usine:     { folder: 'Inspection usine', label: 'Inspection usine' },
-  insp_chariot:   { folder: 'Inspection chariot élévateur (lift)', label: 'Inspection chariot élévateur (lift)' },
-  insp_faresin:   { folder: 'Inspection chariot télescopique (Faresin)', label: 'Inspection chariot télescopique (Faresin)' },
-  insp_ciseau:    { folder: 'Inspection plateforme élévatrice (ciseau lift)', label: 'Inspection plateforme élévatrice (ciseau lift)' },
-  insp_transit:   { folder: 'Inspection automobile (Transit)', label: 'Inspection automobile (Transit)' },
-  insp_audit5s:   { folder: 'Audit 5S', label: 'Audit 5S' },
-  insp_fermeture: { folder: 'Préparation au transport', label: 'Préparation au transport' },
-  f03:            { folder: 'Modifications aux plans (F03)', label: 'Modification aux plans (F03)' },
-  cq:             { folder: 'Contrôle qualité', label: 'Contrôle qualité' },
-  materiel:       { folder: 'Ajustements de matériel', label: 'Ajustement de matériel' },
-  accident:       { folder: 'Rapports d\'accident', label: 'Rapport d\'accident' },
-  registre:       { folder: 'Registre d\'accidents et d\'incidents', label: 'Registre d\'accidents, d\'incidents et de premiers secours' }
+  insp_usine:     { code: 'Inspection-usine', folder: 'Inspection usine', label: 'Inspection usine' },
+  insp_chariot:   { code: 'Inspection-chariot', folder: 'Inspection chariot élévateur (lift)', label: 'Inspection chariot élévateur (lift)' },
+  insp_faresin:   { code: 'Inspection-Faresin', folder: 'Inspection chariot télescopique (Faresin)', label: 'Inspection chariot télescopique (Faresin)' },
+  insp_ciseau:    { code: 'Inspection-ciseau', folder: 'Inspection plateforme élévatrice (ciseau lift)', label: 'Inspection plateforme élévatrice (ciseau lift)' },
+  insp_transit:   { code: 'Inspection-Transit', folder: 'Inspection automobile (Transit)', label: 'Inspection automobile (Transit)' },
+  insp_audit5s:   { code: 'Audit-5S', folder: 'Audit 5S', label: 'Audit 5S' },
+  insp_fermeture: { code: 'Preparation-transport', folder: 'Préparation au transport', label: 'Préparation au transport' },
+  f03:            { code: 'F03-Modification-plans', folder: 'Modifications aux plans (F03)', label: 'Modification aux plans (F03)' },
+  cq:             { code: 'Controle-qualite', folder: 'Contrôle qualité', label: 'Contrôle qualité' },
+  materiel:       { code: 'Ajustement-materiel', folder: 'Ajustements de matériel', label: 'Ajustement de matériel' },
+  accident:       { code: 'Rapport-accident', folder: 'Rapports d\'accident', label: 'Rapport d\'accident' },
+  registre:       { code: 'Registre-accidents', folder: 'Registre d\'accidents et d\'incidents', label: 'Registre d\'accidents, d\'incidents et de premiers secours' }
 };
 
 var ARCH_CODES = {
@@ -159,7 +159,7 @@ function __archRun(job, file) {
   if (!job.number) {
     job.year = info.year;
     job.number = __archNextNumber(info.kind, info.year);
-    job.filename = __archPad(job.number) + '_' + info.dateIso + '_' + __archSlug(info.person || 'Inconnu') + '.pdf';
+    job.filename = __archPad(job.number) + '_' + ARCH_KINDS[info.kind].code + '_' + info.dateIso + '_' + __archSlug(info.person || 'Inconnu') + '.pdf';
     save();
   }
   var kindDef = ARCH_KINDS[info.kind];
@@ -645,7 +645,7 @@ function __archTestPdfs() {
     job.number = 9000 + i;
     var info = __archDescribe(job);
     job.year = info.year;
-    job.filename = 'TEST_' + __archPad(job.number) + '_' + info.dateIso + '_' + __archSlug(info.person) + '.pdf';
+    job.filename = 'TEST_' + __archPad(job.number) + '_' + ARCH_KINDS[info.kind].code + '_' + info.dateIso + '_' + __archSlug(info.person) + '.pdf';
     out.createFile(__archPdf(job, info));
   });
   Logger.log('PDF de test créés dans le dossier Google Drive : ' + ARCH.TEST_FOLDER + ' — ' + out.getUrl());
