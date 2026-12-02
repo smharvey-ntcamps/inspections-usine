@@ -710,17 +710,25 @@ function __handleAccident(body){
   var __b64 = String(body.pdfBase64||"").replace(/^data:[^,]*,/, "");
   var pdf=Utilities.base64Decode(__b64);
   var blob=Utilities.newBlob(pdf,"application/pdf",body.filename||"rapport_accident.pdf");
-  try {
-    MailApp.sendEmail({to:DEST,replyTo:"arierabraso@ntcamps.com",name:"Rapport d’accident – Usine",subject:body.subject||"Rapport d’accident – Usine",htmlBody:__accHtml(d),attachments:[blob]});
-  } catch(__eMail) {
-    console.error("Echec envoi courriel accident: " + __eMail);
-  }
     try {
     var __sh = getSheet("Accidents");
     if (__sh.getLastRow() === 0) __sh.appendRow(["Horodatage","Date","Heure","Déclaré le","Entreprise","Établissement","Département","Nom","Prénom","Poste","Lieu","Superviseur","Témoins","Noms témoins","Personne étrangère","Précisions","Déclaration","Premiers soins","Secouriste","Photos"]);
     __sh.appendRow([new Date(), d.date||"", d.heure||"", d.declare||"", d.entreprise||"", d.etablissement||"", d.departement||"", d.nom||"", d.prenom||"", d.poste||"", d.lieu||"", d.superviseur||"", d.temoins||"", d.temoinsNoms||"", d.etranger||"", d.etrangerPrec||"", d.declaration||"", d.soins||"", d.secouriste||"", d.photos||""]);
   } catch(__e3) { console.error("Echec ecriture Sheet Accidents: " + __e3); try { getSheet("Accidents").appendRow([new Date(), "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "ERREUR: " + __e3]); } catch(__e4) {} }
-  __archEnqueue('accident', { resume: d, pdfBase64: __b64, filename: body.filename }); // Archivage PDF (Archive.gs)
+  // Archivage PDF (Archive.gs). Quand SharePoint est actif, le courriel part après le classement,
+  // avec le lien direct vers le PDF ; sinon (ou si la mise en file échoue), il part tout de suite avec le PDF joint.
+  var __subj = body.subject||"Rapport d’accident – Usine";
+  var __spOn = false; try { __spOn = __archSpEnabled(); } catch(__eSp) {}
+  var __notify = __spOn ? { to: DEST, replyTo: "arierabraso@ntcamps.com", name: "Rapport d’accident – Usine", subject: __subj,
+    html: __accHtml(d).replace("Le PDF officiel PRÉVIBOIS rempli est joint à ce courriel.", "Le PDF officiel PRÉVIBOIS rempli est indiqué au bas de ce courriel.") } : null;
+  var __queued = __archEnqueue('accident', { resume: d, pdfBase64: __b64, filename: body.filename, notify: __notify });
+  if (!__notify || !__queued) {
+    try {
+      MailApp.sendEmail({to:DEST,replyTo:"arierabraso@ntcamps.com",name:"Rapport d’accident – Usine",subject:__subj,htmlBody:__accHtml(d),attachments:[blob]});
+    } catch(__eMail) {
+      console.error("Echec envoi courriel accident: " + __eMail);
+    }
+  }
   return ContentService.createTextOutput(JSON.stringify({ok:true})).setMimeType(ContentService.MimeType.JSON);
 }
 
@@ -776,25 +784,30 @@ function __handleRegistre(data) {
   } finally {
     try { lock.releaseLock(); } catch (x) {}
   }
-  // Courriel avec le PDF de l'entrée
-  try {
-    var attach = [];
-    if (data.pdfBase64) {
-      attach.push(Utilities.newBlob(Utilities.base64Decode(data.pdfBase64), 'application/pdf', data.filename || ('Registre_' + e.id + '.pdf')));
+  // Courriel (Archive.gs : lien SharePoint quand actif, sinon PDF joint tout de suite)
+  var html = '<p>Nouvelle entrée au <b>registre d’accidents, d’incidents et de premiers secours</b> de l’usine.</p>'
+    + '<table cellpadding="4" style="border-collapse:collapse;font-family:Arial,sans-serif;font-size:13px">'
+    + __regRow('Entrée', e.id) + __regRow('Date et heure', (e.date || '') + (e.heure ? ' à ' + e.heure : ''))
+    + __regRow('Lieu', e.lieu) + __regRow('Personne secourue', e.secouruNom + (e.metier ? ' (' + e.metier + ')' : ''))
+    + __regRow('Blessure ou malaise', e.blessure) + __regRow('Premiers secours et transport', e.secours)
+    + __regRow('Secouriste', e.secouristeNom) + __regRow('Mesures correctives', e.mesures || 'À compléter')
+    + __regRow('Inscrit par', e.inscritPar) + '</table>';
+  var subj = data.subject || ('Registre d’accidents – ' + e.id);
+  var spOn = false; try { spOn = __archSpEnabled(); } catch (eSp) {}
+  var notify = spOn ? { to: REG_DEST, name: 'Registre d’accidents – Usine', subject: subj, html: html } : null;
+  var queued = __archEnqueue('registre', { entree: { id: e.id, date: e.date, inscritPar: e.inscritPar, secouruNom: e.secouruNom }, pdfBase64: data.pdfBase64, filename: data.filename, notify: notify });
+  if (!notify || !queued) {
+    try {
+      var attach = [];
+      if (data.pdfBase64) {
+        attach.push(Utilities.newBlob(Utilities.base64Decode(data.pdfBase64), 'application/pdf', data.filename || ('Registre_' + e.id + '.pdf')));
+      }
+      MailApp.sendEmail({ to: REG_DEST, name: 'Registre d’accidents – Usine', subject: subj,
+        htmlBody: html + '<p style="color:#777;font-size:12px">Le PDF de l’entrée est en pièce jointe.</p>', attachments: attach });
+    } catch (err) {
+      console.error('Registre : courriel non envoyé', err);
     }
-    var html = '<p>Nouvelle entrée au <b>registre d’accidents, d’incidents et de premiers secours</b> de l’usine.</p>'
-      + '<table cellpadding="4" style="border-collapse:collapse;font-family:Arial,sans-serif;font-size:13px">'
-      + __regRow('Entrée', e.id) + __regRow('Date et heure', (e.date || '') + (e.heure ? ' à ' + e.heure : ''))
-      + __regRow('Lieu', e.lieu) + __regRow('Personne secourue', e.secouruNom + (e.metier ? ' (' + e.metier + ')' : ''))
-      + __regRow('Blessure ou malaise', e.blessure) + __regRow('Premiers secours et transport', e.secours)
-      + __regRow('Secouriste', e.secouristeNom) + __regRow('Mesures correctives', e.mesures || 'À compléter')
-      + __regRow('Inscrit par', e.inscritPar) + '</table>'
-      + '<p style="color:#777;font-size:12px">Le PDF de l’entrée est en pièce jointe.</p>';
-    MailApp.sendEmail({ to: REG_DEST, name: 'Registre d’accidents – Usine', subject: data.subject || ('Registre d’accidents – ' + e.id), htmlBody: html, attachments: attach });
-  } catch (err) {
-    console.error('Registre : courriel non envoyé', err);
   }
-  __archEnqueue('registre', { entree: { id: e.id, date: e.date, inscritPar: e.inscritPar, secouruNom: e.secouruNom }, pdfBase64: data.pdfBase64, filename: data.filename }); // Archivage PDF (Archive.gs)
   return __regJson({ ok: true, id: e.id });
 }
 

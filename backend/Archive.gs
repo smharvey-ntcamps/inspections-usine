@@ -79,8 +79,10 @@ function __archEnqueue(source, data) {
     var name = 'job_' + Date.now() + '_' + Math.floor(Math.random() * 1e6) + '.json';
     __archFolder(ARCH.QUEUE_FOLDER).createFile(name, JSON.stringify(job), 'application/json');
     __archSchedule(1);
+    return true;
   } catch (err) {
     console.error('Archivage : mise en file impossible (' + source + ') : ' + err);
+    return false;
   }
 }
 
@@ -178,6 +180,12 @@ function __archRun(job, file) {
       job.spName = up.name;
       save();
     } catch (spErr) {
+      // Avis urgent (accident, registre) : on n'attend pas SharePoint, le PDF part en pièce jointe
+      if ((job.data || {}).notify && !job.notified) {
+        __archNotify(job, pdf, null);
+        job.notified = true;
+        save();
+      }
       if ((job.attempts || 0) + 1 >= ARCH.MAX_ATTEMPTS - 1) {
         // Dernière chance : on n'attend plus SharePoint, le PDF part par courriel
         job.spFailed = true;
@@ -192,14 +200,21 @@ function __archRun(job, file) {
     displayPath = displayPath.replace(job.filename, job.spName);
   }
 
-  // d) Courriel à Francis s'il y a des non-conformités
+  // d) Avis prévu par Code.gs (accident, registre) : lien direct vers le PDF
+  if ((job.data || {}).notify && !job.notified) {
+    __archNotify(job, pdf, displayPath);
+    job.notified = true;
+    save();
+  }
+
+  // e) Courriel à Francis s'il y a des non-conformités
   if (info.ncList.length && !job.mailed) {
     __archMailNc(job, info, pdf, displayPath, spOn);
     job.mailed = true;
     save();
   }
 
-  // e) Journal
+  // f) Journal
   if (!job.logged) {
     var statut = job.spUrl ? 'Classé dans SharePoint'
       : (job.spFailed ? 'Échec SharePoint — PDF envoyé par courriel si NC' : 'SharePoint non activé');
@@ -230,6 +245,15 @@ function __archLog(row) {
 }
 
 function __archAlertAdmin(job) {
+  // L'avis aux destinataires (accident, registre) ne doit jamais se perdre : envoi avec le PDF joint
+  try {
+    var n = (job.data || {}).notify;
+    if (n && !job.notified && job.data.pdfBase64) {
+      var b = Utilities.newBlob(Utilities.base64Decode(String(job.data.pdfBase64).replace(/^data:[^,]*,/, '')), 'application/pdf', job.filename || 'formulaire.pdf');
+      __archNotify(job, b, null);
+      job.notified = true;
+    }
+  } catch (e0) { console.error('Archivage : avis de secours impossible : ' + e0); }
   try {
     MailApp.sendEmail({
       to: ARCH.ADMIN,
@@ -601,6 +625,23 @@ function __archMailNc(job, info, pdf, displayPath, spOn) {
     + link
     + '<p style="color:#999;font-size:12px;margin-top:20px">Courriel envoyé automatiquement par l\'application Camps NT – Usine.</p></div>';
   MailApp.sendEmail({ to: ARCH.FRANCIS, replyTo: ARCH.ADMIN, name: 'Camps NT – Usine', subject: subject, htmlBody: html, attachments: attachments });
+}
+
+// Avis aux destinataires habituels (accident : Jeannot et Jimmy ; registre : idem)
+function __archNotify(job, pdf, displayPath) {
+  var n = job.data.notify;
+  var block, attachments = [];
+  if (job.spUrl) {
+    block = '<p style="margin-top:14px"><a href="' + job.spUrl + '" style="display:inline-block;background:#04342C;color:#fff;padding:9px 16px;border-radius:6px;text-decoration:none;font-weight:bold">Ouvrir le PDF</a></p>'
+      + '<p style="color:#555;font-size:12px">Chemin : ' + __archEsc(displayPath || '') + '</p>';
+  } else {
+    attachments.push(pdf);
+    block = '<p style="margin-top:14px">Le PDF est en pièce jointe.</p>'
+      + '<p style="color:#777;font-size:12px">Le classement dans SharePoint est retardé ; le PDF y sera déposé dès que possible.</p>';
+  }
+  var opt = { to: n.to, name: n.name, subject: n.subject, htmlBody: n.html + block, attachments: attachments };
+  if (n.replyTo) opt.replyTo = n.replyTo;
+  MailApp.sendEmail(opt);
 }
 
 // ════════════════════════════════════════════════════════════
