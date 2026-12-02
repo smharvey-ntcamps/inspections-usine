@@ -392,6 +392,12 @@ function doPost(e) {
     } catch(errMailCQ) {
       Logger.log('Erreur mise en file notification CQ: ' + errMailCQ.toString());
     }
+    // Archivage PDF de chaque phase terminée (Archive.gs)
+    if (visits.length > oldVisitCount) {
+      visits.slice(oldVisitCount).forEach(function(v) {
+        __archEnqueue('cq', { unit: m.unit, type: m.type, visit: v });
+      });
+    }
 
     return ContentService.createTextOutput(JSON.stringify({status:'ok'}))
       .setMimeType(ContentService.MimeType.JSON);
@@ -450,6 +456,7 @@ function doPost(e) {
       .timeBased()
       .after(1 * 60 * 1000)
       .create();
+    __archEnqueue('f03', payload); // Archivage PDF (Archive.gs)
     return ContentService.createTextOutput(JSON.stringify({status:'ok'}))
       .setMimeType(ContentService.MimeType.JSON);
   }
@@ -473,6 +480,7 @@ function doPost(e) {
   ]);
   sheet.getRange(rowIndex, 1).setNumberFormat('@STRING@');
   sheet.getRange(rowIndex, 4).setNumberFormat('@STRING@');
+  __archEnqueue('insp', payload); // Archivage PDF (Archive.gs)
   return ContentService.createTextOutput(JSON.stringify({status:'ok'}))
     .setMimeType(ContentService.MimeType.JSON);
 }
@@ -692,6 +700,7 @@ function __handleMaterielAjustement(body) {
     if (__mSh.getLastRow() === 0) __mSh.appendRow(['ID','Horodatage','Projet','Nature','Item','Nouvel item','Quantite','Contremaitre','Statut','Date appliquee']);
     __mSh.appendRow([body.id||('MAT-'+new Date().getTime()), new Date(), body.projet||'', body.nature||'', body.item||'', body.itemNouveau||'', body.quantite||'', body.contremaitre||'', 'a_faire', '']);
   } catch(__mErr2) { console.error('Echec ecriture Sheet MaterielAjustements: ' + __mErr2); }
+  __archEnqueue('materiel', body); // Archivage PDF (Archive.gs)
   return ContentService.createTextOutput(JSON.stringify({ok:true})).setMimeType(ContentService.MimeType.JSON);
 }
 
@@ -702,7 +711,7 @@ function __handleAccident(body){
   var pdf=Utilities.base64Decode(__b64);
   var blob=Utilities.newBlob(pdf,"application/pdf",body.filename||"rapport_accident.pdf");
   try {
-    MailApp.sendEmail({to:DEST,replyTo:"smharvey@ntcamps.com",name:"Rapport d’accident – Usine",subject:body.subject||"Rapport d’accident – Usine",htmlBody:__accHtml(d),attachments:[blob]});
+    MailApp.sendEmail({to:DEST,replyTo:"arierabraso@ntcamps.com",name:"Rapport d’accident – Usine",subject:body.subject||"Rapport d’accident – Usine",htmlBody:__accHtml(d),attachments:[blob]});
   } catch(__eMail) {
     console.error("Echec envoi courriel accident: " + __eMail);
   }
@@ -711,6 +720,7 @@ function __handleAccident(body){
     if (__sh.getLastRow() === 0) __sh.appendRow(["Horodatage","Date","Heure","Déclaré le","Entreprise","Établissement","Département","Nom","Prénom","Poste","Lieu","Superviseur","Témoins","Noms témoins","Personne étrangère","Précisions","Déclaration","Premiers soins","Secouriste","Photos"]);
     __sh.appendRow([new Date(), d.date||"", d.heure||"", d.declare||"", d.entreprise||"", d.etablissement||"", d.departement||"", d.nom||"", d.prenom||"", d.poste||"", d.lieu||"", d.superviseur||"", d.temoins||"", d.temoinsNoms||"", d.etranger||"", d.etrangerPrec||"", d.declaration||"", d.soins||"", d.secouriste||"", d.photos||""]);
   } catch(__e3) { console.error("Echec ecriture Sheet Accidents: " + __e3); try { getSheet("Accidents").appendRow([new Date(), "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "ERREUR: " + __e3]); } catch(__e4) {} }
+  __archEnqueue('accident', { resume: d, pdfBase64: __b64, filename: body.filename }); // Archivage PDF (Archive.gs)
   return ContentService.createTextOutput(JSON.stringify({ok:true})).setMimeType(ContentService.MimeType.JSON);
 }
 
@@ -784,6 +794,7 @@ function __handleRegistre(data) {
   } catch (err) {
     console.error('Registre : courriel non envoyé', err);
   }
+  __archEnqueue('registre', { entree: { id: e.id, date: e.date, inscritPar: e.inscritPar, secouruNom: e.secouruNom }, pdfBase64: data.pdfBase64, filename: data.filename }); // Archivage PDF (Archive.gs)
   return __regJson({ ok: true, id: e.id });
 }
 

@@ -999,7 +999,7 @@ const ACC_YN = { temoins:'non', etranger:'non', photos:'non' };
 // Incrémenter cette valeur à chaque publication sur GitHub — permet à
 // l'app d'afficher une bannière "Mettre à jour" chez les gens qui ont
 // déjà la page ouverte, sans qu'ils aient à faire un refresh manuel.
-const APP_VERSION = '2026-10-22-1';
+const APP_VERSION = '2026-12-02-1';
 
 function checkForUpdate(){
   fetch(location.pathname + '?_v=' + Date.now(), {cache:'no-store'})
@@ -2083,14 +2083,15 @@ async function submitInspection() {
   }
   var scores={}; currentForm.codes.forEach(function(c){ scores[c]=0; });
   var ncItems=[];
-  currentForm.sections.forEach(function(s){ s.items.forEach(function(rawItem,i){ var k=s.id+'_'+i,v=inspState[k]; var itemText=(rawItem&&typeof rawItem==='object')?rawItem.text:rawItem; if(v.code) scores[v.code]=(scores[v.code]||0)+1; if(v.code==='NC'||v.code==='PC') ncItems.push({section:s.title,item:itemText,code:v.code,corr:v.corr,regle:v.regle||false,photo:v.photo||''}); }); });
+  var allItems=[]; // liste complète (sans photos) pour le PDF archivé — non enregistrée dans le Sheet
+  currentForm.sections.forEach(function(s){ s.items.forEach(function(rawItem,i){ var k=s.id+'_'+i,v=inspState[k]; var itemText=(rawItem&&typeof rawItem==='object')?rawItem.text:rawItem; if(v.code) scores[v.code]=(scores[v.code]||0)+1; allItems.push({section:s.title,item:itemText,code:v.code||'',corr:v.corr||''}); if(v.code==='NC'||v.code==='PC') ncItems.push({section:s.title,item:itemText,code:v.code,corr:v.corr,regle:v.regle||false,photo:v.photo||''}); }); });
   try {
     var ncItemsLen = JSON.stringify(ncItems).length;
     if (ncItemsLen > 42000) {
       toast('⚠ Cette inspection contient beaucoup de photos — certaines pourraient ne pas se synchroniser correctement.', true);
     }
   } catch(eSize) {}
-  var payload={id:'INS-'+Date.now().toString(),type:currentType,typeLabel:TYPE_LABELS[currentType],date:date,inspector:name,notes:document.getElementById('insp-notes').value,scores:scores,ncItems:ncItems};
+  var payload={id:'INS-'+Date.now().toString(),type:currentType,typeLabel:TYPE_LABELS[currentType],date:date,inspector:name,notes:document.getElementById('insp-notes').value,scores:scores,ncItems:ncItems,items:allItems};
   var btn=document.getElementById('btn-save-insp'); btn.disabled=true; btn.textContent='Sauvegarde...';
   var ok=await postInsp(payload);
   btn.disabled=false; btn.innerHTML='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M19 21H5a2 2 0 01-2-2V5a2 2 0 012-2h11l5 5v11a2 2 0 01-2 2z"/><polyline points="17 21 17 13 7 13"/><polyline points="7 3 7 8 15 8"/></svg> Sauvegarder l\'inspection';
