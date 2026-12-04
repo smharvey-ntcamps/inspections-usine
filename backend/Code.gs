@@ -805,7 +805,7 @@ var REG_HEADERS = ['ID', 'Horodatage', 'Date', 'Heure', 'Établissement', 'Lieu'
   'Description et causes', 'Blessure ou malaise', 'Premiers secours et transport',
   'Personne secourue', 'Absente au-delà de la journée', 'Signature personne secourue',
   'Secouriste', 'Signature secouriste', 'Mesures correctives', 'Personne responsable',
-  'Date de mise en place', 'Inscrit par', 'Mesure complétée par', 'Mesure complétée le'];
+  'Date de mise en place', 'Inscrit par', 'Mesure complétée par', 'Mesure complétée le', 'Type d\'événement'];
 var REG_MAX_CELL = 49000; // limite Google Sheets : 50 000 caractères par cellule
 
 function __regSheet() {
@@ -817,6 +817,8 @@ function __regSheet() {
     sh.getRange('C:D').setNumberFormat('@');
     sh.getRange('R:R').setNumberFormat('@');
   }
+  // Colonne V « Type d'événement » (incident, premiers secours, accident), ajoutée au besoin
+  if (String(sh.getRange(1, 22).getValue()).trim() === '') sh.getRange(1, 22).setValue('Type d\'événement').setFontWeight('bold');
   return sh;
 }
 
@@ -839,7 +841,7 @@ function __handleRegistre(data) {
       e.id, new Date(), e.date, e.heure, e.etablissement, e.lieu, e.metier,
       e.description, e.blessure, e.secours, e.secouruNom, e.absent === 'oui' ? 'Oui' : 'Non',
       __regCell(e.sigSecouru), e.secouristeNom, __regCell(e.sigSecouriste),
-      e.mesures, e.responsable, e.dateMesure, e.inscritPar, '', ''
+      e.mesures, e.responsable, e.dateMesure, e.inscritPar, '', '', e.typeEvenement || ''
     ]);
   } catch (err) {
     console.error('Registre : écriture impossible', err);
@@ -849,7 +851,7 @@ function __handleRegistre(data) {
   // Courriel (Archive.gs : lien SharePoint quand actif, sinon PDF joint tout de suite)
   var html = '<p>Nouvelle entrée au <b>registre d’accidents, d’incidents et de premiers secours</b> de l’usine.</p>'
     + '<table cellpadding="4" style="border-collapse:collapse;font-family:Arial,sans-serif;font-size:13px">'
-    + __regRow('Entrée', e.id) + __regRow('Date et heure', (e.date || '') + (e.heure ? ' à ' + e.heure : ''))
+    + __regRow('Type d’événement', e.typeEvenement || 'Non précisé') + __regRow('Entrée', e.id) + __regRow('Date et heure', (e.date || '') + (e.heure ? ' à ' + e.heure : ''))
     + __regRow('Lieu', e.lieu) + __regRow('Personne secourue', e.secouruNom + (e.metier ? ' (' + e.metier + ')' : ''))
     + __regRow('Blessure ou malaise', e.blessure) + __regRow('Premiers secours et transport', e.secours)
     + __regRow('Secouriste', e.secouristeNom) + __regRow('Mesures correctives', e.mesures || 'À compléter')
@@ -915,7 +917,7 @@ function __getRegistre() {
     return {
       id: String(x[0]), date: d(x[2]), heure: h(x[3]), etablissement: x[4], lieu: x[5], metier: x[6],
       description: x[7], blessure: x[8], secours: x[9], secouruNom: x[10], absent: x[11] === 'Oui' ? 'oui' : 'non',
-      secouristeNom: x[13], mesures: x[15], responsable: x[16], dateMesure: d(x[17]), inscritPar: x[18], mesurePar: x[19]
+      secouristeNom: x[13], mesures: x[15], responsable: x[16], dateMesure: d(x[17]), inscritPar: x[18], mesurePar: x[19], typeEvenement: x[21] || ''
     };
   });
   return __regJson({ registre: list });

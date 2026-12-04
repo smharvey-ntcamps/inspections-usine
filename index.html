@@ -628,6 +628,14 @@ html,body{min-height:100%;background:var(--bg);font-family:var(--font);color:var
     <!-- ── Nouvelle entrée au registre ── -->
     <div id="reg-form-view">
       <div class="section-title">Événement</div>
+      <div class="field acc-required"><label>Type d'événement</label>
+        <select id="reg-type">
+          <option value="">— Choisir le type —</option>
+          <option value="Incident">Incident — aucune blessure (passé proche, bris, etc.)</option>
+          <option value="Premiers secours">Premiers secours — blessure légère soignée sur place</option>
+          <option value="Accident">Accident — blessure avec consultation, transport ou absence</option>
+        </select>
+      </div>
       <div class="meta-grid">
         <div class="field acc-required"><label>Date</label><input type="date" id="reg-date"></div>
         <div class="field"><label>Heure</label><input type="time" id="reg-heure"></div>
@@ -1000,7 +1008,7 @@ const ACC_YN = { temoins:'non', etranger:'non', photos:'non' };
 // Incrémenter cette valeur à chaque publication sur GitHub — permet à
 // l'app d'afficher une bannière "Mettre à jour" chez les gens qui ont
 // déjà la page ouverte, sans qu'ils aient à faire un refresh manuel.
-const APP_VERSION = '2026-12-04-7';
+const APP_VERSION = '2026-12-04-8';
 
 function checkForUpdate(){
   fetch(location.pathname + '?_v=' + Date.now(), {cache:'no-store'})
@@ -1558,7 +1566,7 @@ function regSetAbsent(v){
 }
 
 function resetRegistre(){
-  ['reg-heure','reg-lieu','reg-description','reg-blessure','reg-secours','reg-secouru-nom','reg-metier','reg-secouriste-nom','reg-mesures','reg-responsable','reg-date-mesure','reg-date'].forEach(function(id){ var el=document.getElementById(id); if(el) el.value=''; });
+  ['reg-type','reg-heure','reg-lieu','reg-description','reg-blessure','reg-secours','reg-secouru-nom','reg-metier','reg-secouriste-nom','reg-mesures','reg-responsable','reg-date-mesure','reg-date'].forEach(function(id){ var el=document.getElementById(id); if(el) el.value=''; });
   document.getElementById('reg-etablissement').value = 'Usine de fabrication modulaire';
   regSetAbsent('non');
   regSigClear('reg-sig-secouru'); regSigClear('reg-sig-secouriste');
@@ -1574,6 +1582,7 @@ function regNewId(){ var t=new Date(), z=function(n){return String(n).padStart(2
 async function submitRegistre(){
   var data = {
     id: regNewId(),
+    typeEvenement: regGet('reg-type'),
     date: regGet('reg-date'), heure: regGet('reg-heure'), etablissement: regGet('reg-etablissement'),
     lieu: regGet('reg-lieu'), metier: regGet('reg-metier'),
     description: regGet('reg-description'), blessure: regGet('reg-blessure'), secours: regGet('reg-secours'),
@@ -1584,6 +1593,7 @@ async function submitRegistre(){
     sigSecouru: regSigData('reg-sig-secouru'), sigSecouriste: regSigData('reg-sig-secouriste')
   };
   // Validation
+  if(!data.typeEvenement){ toast('⚠ Choisissez le type d\'événement : incident, premiers secours ou accident.', true); document.getElementById('reg-type').focus(); return; }
   if(!data.date || !data.lieu || !data.description || !data.blessure || !data.secouruNom){
     toast('⚠ Remplissez au moins : date, lieu, description, blessure et nom de la personne secourue.', true); return;
   }
@@ -1608,7 +1618,7 @@ async function submitRegistre(){
     btn.innerHTML = 'Envoi...';
     var payload = {
       action:'registre', filename: fname, pdfBase64: accBytesToBase64(pdfBytes),
-      subject: 'Registre d\'accidents – Usine – ' + data.secouruNom + ' (' + regFmtDate(data.date) + ')',
+      subject: 'Registre d\'accidents – ' + data.typeEvenement + ' – ' + data.secouruNom + ' (' + regFmtDate(data.date) + ')',
       entree: data
     };
     var sent = true;
@@ -1688,7 +1698,7 @@ async function regBuildPdf(d){
   txt('CAMPS NT  ·  SANTÉ ET SÉCURITÉ DU TRAVAIL', ML+55, top-8, 7, bold, GRAY);
   txt('Registre d’accidents, d’incidents et de premiers secours', ML+55, top-26, 14.5, bold);
   txt('Usine de fabrication modulaire  ·  Modèle inspiré du registre de la CNESST (DC900-801-15)', ML+55, top-38, 8, font, GRAY);
-  txtR('Entrée ' + d.id, R, top-8, 7.5, bold, ACC);
+  txtR((d.typeEvenement ? d.typeEvenement.toUpperCase() + '  ·  ' : '') + 'Entrée ' + d.id, R, top-8, 7.5, bold, ACC);
   txtR('Établissement : ' + (d.etablissement||''), R, top-22, 7.5, font, GRAY);
   txtR('Inscrit par : ' + (d.inscritPar||''), R, top-34, 7.5, font, GRAY);
   hline(ML, R, top-47, 1.2, BLACK);
@@ -1772,7 +1782,7 @@ function renderRegistre(){
   list = list.slice().sort(function(a,b){ return String(b.date+(b.heure||'')).localeCompare(String(a.date+(a.heure||''))); });
   el.innerHTML = list.map(function(r){
     var done = regIsDone(r);
-    var sub = [r.lieu, r.metier].filter(Boolean).map(regEsc).join(' · ');
+    var sub = [r.typeEvenement, r.lieu, r.metier].filter(Boolean).map(regEsc).join(' · ');
     var body = '<div class="row"><span class="lbl">Entrée</span> — ' + regEsc(r.id) + (r.inscritPar ? ' (inscrite par ' + regEsc(r.inscritPar) + ')' : '') + '</div>'
       + '<div class="row"><span class="lbl">Blessure ou malaise</span> — ' + regEsc(r.blessure) + '</div>'
       + (r.secours ? '<div class="row"><span class="lbl">Premiers secours et transport</span> — ' + regEsc(r.secours) + '</div>' : '')
