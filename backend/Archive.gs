@@ -29,6 +29,9 @@
 var ARCH = {
   FRANCIS: 'flalancette@ntcamps.com',
   ADMIN: 'arierabraso@ntcamps.com',          // avisé si un formulaire ne peut pas être archivé
+  // Nom d'expéditeur de TOUS les courriels : sans « Camps NT », pour ne pas imiter un nom interne
+  // (le filtre de Microsoft 365 traite sinon ces courriels externes comme de l'hameçonnage)
+  SENDER_NAME: 'Formulaires Usine',
   MS_TENANT_ID: '91177a40-3bde-4fc8-b52b-63627cb8c35f',
   MS_CLIENT_ID: '50609955-9f4d-4302-8bcd-2dc8b7bd8ce2',
   SP_HOST: 'ntcamps.sharepoint.com',
@@ -681,6 +684,7 @@ function __archInlineImages(map) {
 
 // Envoi de tous les courriels du script (Code.gs et Archive.gs). Gère le mode test (ARCH_TEST_DEST).
 function __mail(opt) {
+  opt.name = ARCH.SENDER_NAME;
   var test = '';
   try { test = PropertiesService.getScriptProperties().getProperty('ARCH_TEST_DEST') || ''; } catch (e) {}
   if (test) {
