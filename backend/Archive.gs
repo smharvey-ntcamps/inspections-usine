@@ -121,7 +121,7 @@ function __archProcess() {
   } catch (e) {}
   var lock = LockService.getScriptLock();
   if (!lock.tryLock(30000)) { __archSchedule(2); return; }
-  var retry = false;
+  var retry = false, timeCut = false, remaining = 0;
   try {
     var folder = __archFolder(ARCH.QUEUE_FOLDER);
     var files = [], it = folder.getFiles();
@@ -129,7 +129,7 @@ function __archProcess() {
     files.sort(function (a, b) { return a.getName() < b.getName() ? -1 : 1; });
     var start = Date.now();
     for (var i = 0; i < files.length; i++) {
-      if (Date.now() - start > 4 * 60 * 1000) { retry = true; break; } // limite d'exécution : 6 min
+      if (Date.now() - start > 4 * 60 * 1000) { timeCut = true; remaining = files.length - i; break; } // limite d'exécution : 6 min
       var file = files[i];
       var job;
       try { job = JSON.parse(file.getBlob().getDataAsString()); }
@@ -154,7 +154,9 @@ function __archProcess() {
   } finally {
     lock.releaseLock();
   }
-  if (retry) __archSchedule(ARCH.RETRY_MINUTES);
+  if (timeCut) __archSchedule(1);                 // file encore pleine (ex. reprise) : on continue dans 1 minute
+  else if (retry) __archSchedule(ARCH.RETRY_MINUTES);
+  else { try { if (typeof __rpBilanSiTermine === 'function') __rpBilanSiTermine(); } catch (eB) { console.error('Bilan de reprise : ' + eB); } }
 }
 
 // Traite un formulaire. Chaque étape est mémorisée dans le fichier de file
@@ -189,7 +191,7 @@ function __archRun(job, file) {
       save();
     } catch (spErr) {
       // Avis urgent (accident, registre) : on n'attend pas SharePoint, le PDF part en pièce jointe
-      if ((job.data || {}).notify && !job.notified) {
+      if ((job.data || {}).notify && !job.notified && !job.noMail) {
         __archNotify(job, pdf, null);
         job.notified = true;
         save();
@@ -209,14 +211,14 @@ function __archRun(job, file) {
   }
 
   // d) Avis prévu par Code.gs (accident, registre) : lien direct vers le PDF
-  if ((job.data || {}).notify && !job.notified) {
+  if ((job.data || {}).notify && !job.notified && !job.noMail) {
     __archNotify(job, pdf, displayPath);
     job.notified = true;
     save();
   }
 
   // e) Courriel à Francis s'il y a des non-conformités
-  if (info.ncList.length && !job.mailed) {
+  if (info.ncList.length && !job.mailed && !job.noMail) {
     __archMailNc(job, info, pdf, displayPath, spOn);
     job.mailed = true;
     save();
@@ -256,7 +258,7 @@ function __archAlertAdmin(job) {
   // L'avis aux destinataires (accident, registre) ne doit jamais se perdre : envoi avec le PDF joint
   try {
     var n = (job.data || {}).notify;
-    if (n && !job.notified) {
+    if (n && !job.notified && !job.noMail) {
       var b = null;
       try { b = __archPdf(job, __archDescribe(job)); } catch (eP) { console.error('Archivage : PDF de secours impossible : ' + eP); }
       __archNotify(job, b, null);
@@ -351,6 +353,8 @@ function __archHtml(job, info) {
   else if (job.source === 'f03') body = __archHtmlF03(d);
   else if (job.source === 'cq') body = __archHtmlCq(d);
   else if (job.source === 'materiel') body = __archHtmlMat(d);
+  else if (job.source === 'accident') body = __archHtmlAcc(d.resume || {});
+  else if (job.source === 'registre') body = __archHtmlReg(d.entree || {});
   else body = '<p>' + __archEsc(JSON.stringify(d)) + '</p>';
   return __archShell(info, job, body);
 }
@@ -506,6 +510,63 @@ function __archHtmlMat(d) {
   ]);
 }
 
+// PDF reconstitués (reprise) : le PDF original du rapport d'accident ou du registre n'a pas été conservé
+function __archReconstNote() {
+  return '<p class="muted" style="margin-top:14px;border:1px solid #ddd;border-radius:4px;padding:6px 8px">'
+    + 'Document reconstitué à partir des données enregistrées dans l\'application. Le PDF original n\'a pas été conservé.</p>';
+}
+
+function __archHtmlAcc(a) {
+  var h = __archMeta([
+    ['Date de l\'événement', __archDateLong(a.date)],
+    ['Heure', a.heure],
+    ['Déclaré le', a.declare],
+    ['Entreprise', a.entreprise],
+    ['Établissement', a.etablissement],
+    ['Département', a.departement],
+    ['Travailleur', ((a.prenom || '') + ' ' + (a.nom || '')).trim()],
+    ['Poste', a.poste],
+    ['Lieu', a.lieu],
+    ['Supérieur immédiat', a.superviseur],
+    ['Témoins', a.temoins === 'oui' ? 'Oui' : (a.temoins === 'non' ? 'Non' : a.temoins)],
+    ['Noms des témoins', a.temoinsNoms],
+    ['Personne étrangère à l\'entreprise', a.etranger],
+    ['Précisions', a.etrangerPrec],
+    ['Premiers soins', a.soins],
+    ['Secouriste', a.secouriste],
+    ['Photos ou croquis', a.photos === 'oui' ? 'Oui' : (a.photos === 'non' ? 'Non' : a.photos)]
+  ]);
+  if (a.declaration) h += '<h2>Déclaration</h2><div class="box">' + __archEsc(a.declaration) + '</div>';
+  return h + __archReconstNote();
+}
+
+function __archHtmlReg(e) {
+  function sig(label, uri) {
+    return /^data:image\//.test(String(uri || '')) ? '<div style="display:inline-block;margin:6px 18px 0 0"><div class="muted">' + label + '</div><img src="' + uri + '" style="max-width:220px;max-height:90px;border-bottom:1px solid #999"></div>' : '';
+  }
+  var h = __archMeta([
+    ['Type d\'événement', e.typeEvenement || 'Non précisé'],
+    ['Entrée', e.id],
+    ['Date et heure', __archDateLong(e.date) + (e.heure ? ' à ' + e.heure : '')],
+    ['Établissement', e.etablissement],
+    ['Lieu', e.lieu],
+    ['Personne secourue', e.secouruNom],
+    ['Métier ou fonction', e.metier],
+    ['Absente au-delà de la journée', e.absent === 'oui' ? 'Oui' : 'Non'],
+    ['Secouriste', e.secouristeNom],
+    ['Inscrit par', e.inscritPar]
+  ]);
+  h += '<h2>Description et causes</h2><div class="box">' + __archEsc(e.description || '') + '</div>';
+  h += '<h2>Blessure ou malaise</h2><div class="box">' + __archEsc(e.blessure || '') + '</div>';
+  if (e.secours) h += '<h2>Premiers secours et transport</h2><div class="box">' + __archEsc(e.secours) + '</div>';
+  h += '<h2>Mesures correctives</h2>' + __archMeta([
+    ['Mesures', e.mesures || 'À compléter'], ['Personne responsable', e.responsable], ['Date de mise en place', e.dateMesure ? __archDateLong(e.dateMesure) : '']
+  ]);
+  var sigs = sig('Signature de la personne secourue', e.sigSecouru) + sig('Signature du secouriste', e.sigSecouriste);
+  if (sigs) h += '<h2>Signatures</h2>' + sigs;
+  return h + __archReconstNote();
+}
+
 function __archLogo() {
   var cache = CacheService.getScriptCache();
   var hit = cache.get('arch_logo');
@@ -572,7 +633,7 @@ function __archEncPath(path) {
 
 function __archEnsureFolder(driveId, path) {
   var cache = CacheService.getScriptCache();
-  var ckey = 'arch_f_' + Utilities.computeDigest(Utilities.DigestAlgorithm.MD5, path, Utilities.Charset.UTF_8)
+  var ckey = 'arch_f_' + (PropertiesService.getScriptProperties().getProperty('arch_cache_gen') || '0') + '_' + Utilities.computeDigest(Utilities.DigestAlgorithm.MD5, path, Utilities.Charset.UTF_8)
     .map(function (b) { return ('0' + (b & 255).toString(16)).slice(-2); }).join('');
   if (cache.get(ckey)) return;
   var segs = path.split('/'), parent = '';
