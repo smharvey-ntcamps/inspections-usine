@@ -251,8 +251,9 @@ function __archAlertAdmin(job) {
   // L'avis aux destinataires (accident, registre) ne doit jamais se perdre : envoi avec le PDF joint
   try {
     var n = (job.data || {}).notify;
-    if (n && !job.notified && job.data.pdfBase64) {
-      var b = Utilities.newBlob(Utilities.base64Decode(String(job.data.pdfBase64).replace(/^data:[^,]*,/, '')), 'application/pdf', job.filename || 'formulaire.pdf');
+    if (n && !job.notified) {
+      var b = null;
+      try { b = __archPdf(job, __archDescribe(job)); } catch (eP) { console.error('Archivage : PDF de secours impossible : ' + eP); }
       __archNotify(job, b, null);
       job.notified = true;
     }
@@ -427,6 +428,7 @@ function __archHtmlF03(d) {
   h += '<h2>Description de la modification</h2><div class="box">' + __archEsc(d.description || '') + '</div>';
   if (d.schema) h += '<h2>Schéma</h2><img src="' + d.schema + '" style="max-width:100%;border:1px solid #ddd;border-radius:4px">';
   if (d.photo) h += '<h2>Photo</h2><img class="ph" style="max-width:420px;max-height:340px" src="' + d.photo + '">';
+  else h += '<h2>Photo</h2><p class="muted">Aucune photo jointe au formulaire.</p>';
   return h;
 }
 
@@ -638,13 +640,28 @@ function __archNotify(job, pdf, displayPath) {
     block = '<p style="margin-top:14px"><a href="' + job.spUrl + '" style="display:inline-block;background:#04342C;color:#fff;padding:9px 16px;border-radius:6px;text-decoration:none;font-weight:bold">Ouvrir le PDF</a></p>'
       + '<p style="color:#555;font-size:12px">Chemin : ' + __archEsc(displayPath || '') + '</p>';
   } else {
-    attachments.push(pdf);
-    block = '<p style="margin-top:14px">Le PDF est en pièce jointe.</p>'
+    if (pdf) attachments.push(pdf);
+    block = !pdf ? '<p style="margin-top:14px;color:#777">Le PDF n\'a pas pu être produit ; les données sont dans l\'application.</p>' : '<p style="margin-top:14px">Le PDF est en pièce jointe.</p>'
       + '<p style="color:#777;font-size:12px">Le classement dans SharePoint est retardé ; le PDF y sera déposé dès que possible.</p>';
   }
   var opt = { to: n.to, name: n.name, subject: n.subject, htmlBody: n.html + block, attachments: attachments };
+  var inline = __archInlineImages(n.images);
+  if (inline) opt.inlineImages = inline;
   if (n.replyTo) opt.replyTo = n.replyTo;
   __mail(opt);
+}
+
+// { nom: 'data:image/png;base64,…' } → { nom: Blob } pour MailApp (inlineImages, balises <img src="cid:nom">)
+function __archInlineImages(map) {
+  if (!map) return undefined;
+  var out = {}, n = 0;
+  Object.keys(map).forEach(function (k) {
+    var m = /^data:([^;,]+);base64,(.*)$/.exec(String(map[k] || ''));
+    if (!m) return;
+    try { out[k] = Utilities.newBlob(Utilities.base64Decode(m[2]), m[1], k + (m[1] === 'image/png' ? '.png' : '.jpg')); n++; }
+    catch (e) { console.error('Image ' + k + ' illisible : ' + e); }
+  });
+  return n ? out : undefined;
 }
 
 // Envoi de tous les courriels du script (Code.gs et Archive.gs). Gère le mode test (ARCH_TEST_DEST).
@@ -658,6 +675,7 @@ function __mail(opt) {
     opt.htmlBody = '<div style="background:#FFF4D6;border:1px solid #E0B44C;border-radius:6px;padding:8px 12px;margin-bottom:14px;font-family:Arial,sans-serif;font-size:12px;color:#5A3E00">'
       + '<b>MODE TEST</b> — en temps normal, ce courriel serait envoyé à : <b>' + __archEsc(real) + '</b></div>' + (opt.htmlBody || '');
   }
+  if (!opt.inlineImages) delete opt.inlineImages;
   return MailApp.sendEmail(opt);
 }
 

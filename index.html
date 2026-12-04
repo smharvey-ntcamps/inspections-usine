@@ -999,7 +999,7 @@ const ACC_YN = { temoins:'non', etranger:'non', photos:'non' };
 // Incrémenter cette valeur à chaque publication sur GitHub — permet à
 // l'app d'afficher une bannière "Mettre à jour" chez les gens qui ont
 // déjà la page ouverte, sans qu'ils aient à faire un refresh manuel.
-const APP_VERSION = '2026-12-02-1';
+const APP_VERSION = '2026-12-04-1';
 
 function checkForUpdate(){
   fetch(location.pathname + '?_v=' + Date.now(), {cache:'no-store'})
@@ -1115,9 +1115,12 @@ async function loadAll(force) {
       f03Journal = ji.journal;
       localStorage.setItem('f03_journal', JSON.stringify(f03Journal));
     }
-    localStorage.setItem('insp_backup', JSON.stringify(inspRecords));
-    localStorage.setItem('f03_backup', JSON.stringify(f03Records));
-    localStorage.setItem('f03_statuts', JSON.stringify(f03Statuts));
+    // Copies locales : un quota plein ne doit pas faire passer l'appli « hors ligne »
+    try { localStorage.setItem('insp_backup', JSON.stringify(inspRecords)); } catch(eQ) { try { localStorage.removeItem('insp_backup'); } catch(x) {} }
+    try { localStorage.setItem('f03_backup', JSON.stringify(f03Records)); } catch(eQ) {
+      try { localStorage.setItem('f03_backup', JSON.stringify(f03Records.map(function(r){ var c = Object.assign({}, r); delete c.schema; delete c.photo; return c; }))); } catch(x) {}
+    }
+    try { localStorage.setItem('f03_statuts', JSON.stringify(f03Statuts)); } catch(eQ) {}
     ok = true;
   } catch(e) {
     inspRecords = JSON.parse(localStorage.getItem('insp_backup')||'[]');
@@ -1141,14 +1144,26 @@ async function postInsp(payload) {
   }
 }
 
+// Copie locale des F03 : bornée et sans planter si la mémoire du navigateur est pleine
+// (schéma + photo en base64 finissaient par dépasser le quota du localStorage)
+function f03BackupAdd(payload) {
+  var b = [];
+  try { b = JSON.parse(localStorage.getItem('f03_backup')||'[]'); } catch(e) { b = []; }
+  b.unshift(payload); b = b.slice(0, 30);
+  try { localStorage.setItem('f03_backup', JSON.stringify(b)); return; } catch(e) {}
+  // Mémoire pleine : on garde les textes, sans les images
+  var light = b.map(function(r){ var c = Object.assign({}, r); delete c.schema; delete c.photo; return c; });
+  try { localStorage.setItem('f03_backup', JSON.stringify(light)); } catch(e2) { console.warn('Copie locale F03 impossible', e2); }
+}
+
 async function postF03(payload) {
   setSyncStatus('syncing','Sauvegarde...');
   try {
     await fetch(F03_API, {method:'POST',mode:'no-cors',body:JSON.stringify(payload)});
-    const b = JSON.parse(localStorage.getItem('f03_backup')||'[]'); b.unshift(payload); localStorage.setItem('f03_backup',JSON.stringify(b));
+    f03BackupAdd(payload);
     lastFetch = 0; setSyncStatus('ok','Synchronisé'); return true;
   } catch(e) {
-    const b = JSON.parse(localStorage.getItem('f03_backup')||'[]'); b.unshift(payload); localStorage.setItem('f03_backup',JSON.stringify(b));
+    f03BackupAdd(payload);
     setSyncStatus('error','Sauvegardé localement'); return false;
   }
 }

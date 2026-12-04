@@ -438,8 +438,10 @@ function doPost(e) {
   if (payload.type === 'f03') {
     const sheet = getSheet(MOD_SHEET);
     if (sheet.getLastRow() === 0) {
-      sheet.appendRow(['id','date','nom','unite','page','elements','description','schema','timestamp','statut']);
+      sheet.appendRow(['id','date','nom','unite','page','elements','description','schema','timestamp','statut','photo']);
     }
+    // Colonne « photo » (K) : la photo n'était pas conservée auparavant
+    if (String(sheet.getRange(1, 11).getValue()).trim() !== 'photo') { sheet.getRange(1, 11).setValue('photo'); }
     const rowIndex = sheet.getLastRow() + 1;
     sheet.appendRow([
       String(payload.id),
@@ -451,7 +453,8 @@ function doPost(e) {
       payload.description,
       payload.schema || '',
       new Date().toISOString(),
-      'attente'
+      'attente',
+      (payload.photo && String(payload.photo).length < 49000) ? payload.photo : ''
     ]);
     sheet.getRange(rowIndex, 1).setNumberFormat('@STRING@');
     sheet.getRange(rowIndex, 2).setNumberFormat('@STRING@');
@@ -459,7 +462,7 @@ function doPost(e) {
     // avec le lien direct vers le PDF ; sinon, avis habituel (différé d'une minute, sans lien).
     var __f03SpOn = false; try { __f03SpOn = __archSpEnabled(); } catch(__eSp) {}
     var __f03Mail = __f03SpOn ? __f03MailParts(payload) : null;
-    var __f03Queued = __archEnqueue('f03', __f03Mail ? Object.assign({}, payload, { notify: { to: __f03Mail.to, name: 'Camps NT – Usine', subject: __f03Mail.subject, html: __f03Mail.html } }) : payload);
+    var __f03Queued = __archEnqueue('f03', __f03Mail ? Object.assign({}, payload, { notify: { to: __f03Mail.to, name: 'Camps NT – Usine', subject: __f03Mail.subject, html: __f03Mail.html, images: __f03Mail.images } }) : payload);
     if (!__f03Mail || !__f03Queued) {
       var props = PropertiesService.getScriptProperties();
       var pending = JSON.parse(props.getProperty('pending_f03') || '[]');
@@ -533,7 +536,8 @@ function onF03Submitted(e) {
       __mail({
         to: destinataires,
         subject: __mp.subject,
-        htmlBody: __mp.html
+        htmlBody: __mp.html,
+        inlineImages: __archInlineImages(__mp.images)
       });
       Logger.log('Notification F03 envoyée pour ' + f03Id + ' à ' + destinataires);
     });
@@ -574,12 +578,17 @@ function __f03MailParts(data) {
     + '<div style="margin-top:8px;padding:12px;background:#f8f8f8;border-radius:6px;font-size:14px;line-height:1.6;color:#333">'
     + (data['description'] || 'N/A')
     + '</div></div>'
-    + (data['schema'] ? '<div style="margin-top:16px"><strong style="color:#555;font-size:13px">Schema</strong><div style="margin-top:8px"><img src="' + data['schema'] + '" style="width:100%;border:1px solid #e0e0e0;border-radius:6px"></div></div>' : '')
+    + (data['schema'] ? '<div style="margin-top:16px"><strong style="color:#555;font-size:13px">Schema</strong><div style="margin-top:8px"><img src="cid:schema" style="max-width:100%;border:1px solid #e0e0e0;border-radius:6px"></div></div>' : '')
+    + (data['photo'] ? '<div style="margin-top:16px"><strong style="color:#555;font-size:13px">Photo</strong><div style="margin-top:8px"><img src="cid:photo" style="max-width:100%;border:1px solid #e0e0e0;border-radius:6px"></div></div>' : '')
     + '<div style="margin-top:16px;padding:12px;background:#f0f7ff;border-radius:6px;text-align:center">'
     + '<a href="https://smharvey-ntcamps.github.io/inspections-usine/" style="color:#0D3560;font-size:13px;font-weight:bold;text-decoration:none">Consulter dans l application</a>'
     + '</div>'
     + '</div></div>';
-  return { to: destinataires, subject: sujet, html: corpsHTML };
+  // Images jointes « en ligne » (cid:) : les images data: sont bloquées par Outlook et Gmail
+  var images = {};
+  if (data['schema']) images.schema = String(data['schema']);
+  if (data['photo']) images.photo = String(data['photo']);
+  return { to: destinataires, subject: sujet, html: corpsHTML, images: images };
 }
 
 // ═══════════════════════════════════════════════════════════
