@@ -164,11 +164,11 @@ function __archRun(job, file) {
   if (!job.number) {
     job.year = info.year;
     job.number = __archNextNumber(info.kind, info.year);
-    job.filename = (info.unit ? __archSlug(info.unit) + '_' : '') + info.dateIso + '_' + __archPad(job.number) + '_' + ARCH_KINDS[info.kind].code + '_' + __archSlug(info.person || 'Inconnu') + '.pdf';
+    job.filename = (info.prefix ? __archSlug(info.prefix) + '_' : '') + info.dateIso + '_' + __archPad(job.number) + '_' + ARCH_KINDS[info.kind].code + '_' + __archSlug(info.person || 'Inconnu') + '.pdf';
     save();
   }
   var kindDef = ARCH_KINDS[info.kind];
-  var unitFolder = info.unit ? __archFolderName(info.unit) : '';
+  var unitFolder = info.group ? __archFolderName(info.group) : '';
   var folderPath = ARCH.SP_ROOT + '/' + job.year + '/' + kindDef.folder + (unitFolder ? '/' + unitFolder : '');
   var displayPath = ARCH.SP_SITE_LABEL + ' › ' + ARCH.SP_ROOT + ' › ' + job.year + ' › ' + kindDef.folder
     + (unitFolder ? ' › ' + unitFolder : '') + ' › ' + job.filename;
@@ -285,31 +285,42 @@ function __archDescribe(job) {
       r.kind = 'insp_' + (d.type || 'usine');
       if (!ARCH_KINDS[r.kind]) r.kind = 'insp_usine';
       r.person = d.inspector; r.date = d.date;
+      if (d.unite) {
+        r.prefix = String(d.unite).trim();
+        if (d.type === 'fermeture') r.group = r.prefix;            // un dossier par module
+        else r.titleSuffix = ' — unité ' + r.prefix;               // appareils : unité dans le titre
+      }
       r.ncList = (d.ncItems || []).filter(function (n) { return n.code === 'NC' || n.code === 'PC'; })
         .map(function (n) { return { code: n.code, text: n.item, section: n.section, note: n.corr }; });
       break;
     case 'f03':
-      r.kind = 'f03'; r.person = d.nom; r.date = d.date; break;
+      r.kind = 'f03'; r.person = d.nom; r.date = d.date;
+      if (d.unite) { r.prefix = r.group = String(d.unite).trim(); }  // un dossier par unité de module
+      break;
     case 'cq':
       var v = d.visit || {};
       r.kind = 'cq'; r.person = v.inspector; r.date = v.date || v.terminatedAt;
-      r.unit = String(d.unit || '').trim(); // classement et nom de fichier par unité de module
+      if (d.unit) { r.prefix = r.group = String(d.unit).trim(); }      // un dossier par unité de module
       r.ncList = (v.ncItems || []).map(function (n) { return { code: 'NC', text: n.text, note: n.note }; });
       break;
     case 'materiel':
-      r.kind = 'materiel'; r.person = d.contremaitre; r.date = d.date; break;
+      r.kind = 'materiel'; r.person = d.contremaitre; r.date = d.date;
+      if (d.projet) r.prefix = String(d.projet).trim();               // projet en tête du nom
+      break;
     case 'accident':
       var a = d.resume || {};
       r.kind = 'accident'; r.person = ((a.prenom || '') + ' ' + (a.nom || '')).trim(); r.date = a.date; break;
     case 'registre':
       var e = d.entree || {};
-      r.kind = 'registre'; r.person = e.inscritPar; r.date = e.date; break;
+      r.kind = 'registre'; r.person = e.secouruNom || e.inscritPar; r.date = e.date; break;
     default:
       throw new Error('Type de formulaire inconnu : ' + job.source);
   }
   r.dateIso = __archIsoDate(r.date) || __archIsoDate(job.queuedAt);
   r.year = r.dateIso.slice(0, 4);
   r.label = ARCH_KINDS[r.kind].label;
+  // Titre affiché (PDF, objet du courriel NC) : « Unité — Formulaire » ou « Formulaire — unité 001 »
+  r.title = r.titleSuffix ? r.label + r.titleSuffix : (r.prefix ? r.prefix + ' — ' + r.label : r.label);
   return r;
 }
 
@@ -357,7 +368,7 @@ function __archShell(info, job, body) {
     + '<table><tr>'
     + (logo ? '<td style="width:62px;padding:0"><img src="' + logo + '" style="width:54px"></td>' : '')
     + '<td style="padding:0 0 0 4px"><div class="muted">CAMPS NT · USINE DE FABRICATION MODULAIRE</div>'
-    + '<h1>' + (info.unit ? __archEsc(info.unit) + ' — ' : '') + __archEsc(info.label) + '</h1></td>'
+    + '<h1>' + __archEsc(info.title || info.label) + '</h1></td>'
     + '<td style="padding:0;text-align:right;white-space:nowrap"><div style="font-size:15pt;font-weight:bold;color:#D9730D">N° ' + __archPad(job.number) + '</div>'
     + '<div class="muted">' + __archEsc(job.year) + '</div></td>'
     + '</tr></table>'
@@ -388,6 +399,7 @@ function __archScores(scores) {
 function __archHtmlInsp(d) {
   var h = __archMeta([
     ['Date de l\'inspection', __archDateLong(d.date)],
+    [d.type === 'fermeture' ? 'Numéro d\'unité (module)' : 'Unité', d.unite],
     ['Inspecteur', d.inspector],
     ['Résultat', __archScores(d.scores), true]
   ]);
@@ -607,14 +619,14 @@ function __archSpUpload(folderPath, filename, blob) {
 // ════════════════════════════════════════════════════════════
 function __archMailNc(job, info, pdf, displayPath, spOn) {
   var n = info.ncList.length;
-  var subject = '[Usine] ⚠ ' + n + ' NC – ' + (info.unit ? info.unit + ' – ' : '') + info.label + ' – n° ' + __archPad(job.number) + ' – ' + __archDateShort(info.dateIso);
+  var subject = '[Usine] ⚠ ' + n + ' NC – ' + (info.title || info.label).replace(/ — /g, ' – ') + ' – n° ' + __archPad(job.number) + ' – ' + __archDateShort(info.dateIso);
   var list = info.ncList.map(function (x) {
     var lab = x.code === 'PC' ? ' <span style="color:#8A5A00">(partiellement conforme)</span>' : '';
     return '<li style="margin:3px 0"><b>' + __archEsc(x.text) + '</b>' + lab + (x.note ? ' : ' + __archEsc(x.note) : '') + '</li>';
   }).join('');
   var what = job.source === 'cq'
     ? 'le contrôle qualité du module ' + __archEsc((job.data || {}).unit || '') + ' (n° ' + __archPad(job.number) + ')'
-    : 'le formulaire « ' + __archEsc(info.label) + ' » (n° ' + __archPad(job.number) + ')';
+    : 'le formulaire « ' + __archEsc(info.title || info.label) + ' » (n° ' + __archPad(job.number) + ')';
   var link, attachments = [];
   if (job.spUrl) {
     link = '<p><a href="' + job.spUrl + '" style="display:inline-block;background:#04342C;color:#fff;padding:9px 16px;border-radius:6px;text-decoration:none;font-weight:bold">Ouvrir le PDF</a></p>'

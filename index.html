@@ -509,6 +509,7 @@ html,body{min-height:100%;background:var(--bg);font-family:var(--font);color:var
     <div class="meta-grid" id="insp-meta-grid">
       <div class="field"><label>Date</label><input type="date" id="insp-date"></div>
       <div class="field"><label>Inspecteur</label><input type="text" id="insp-name" placeholder="Nom..."></div>
+      <div class="field" id="insp-unite-wrap" style="display:none;grid-column:1/-1"><label id="insp-unite-label">Numéro d'unité</label><div id="insp-unite-ctl"></div></div>
     </div>
     <div class="legend" id="legend-usine">
       <span><span class="leg-dot" style="background:var(--green)"></span>C = Conforme</span>
@@ -999,7 +1000,7 @@ const ACC_YN = { temoins:'non', etranger:'non', photos:'non' };
 // Incrémenter cette valeur à chaque publication sur GitHub — permet à
 // l'app d'afficher une bannière "Mettre à jour" chez les gens qui ont
 // déjà la page ouverte, sans qu'ils aient à faire un refresh manuel.
-const APP_VERSION = '2026-12-04-3';
+const APP_VERSION = '2026-12-04-4';
 
 function checkForUpdate(){
   fetch(location.pathname + '?_v=' + Date.now(), {cache:'no-store'})
@@ -1986,6 +1987,7 @@ function onTypeChange() {
     document.getElementById('legend-fermeture').style.display = type === 'fermeture' ? 'flex' : 'none';
     initInspState(); buildInspForm(); updateProgress();
     currentForm.sections.forEach(function(s){ updateSectionCount(s.id); });
+    renderInspUnite();
   } else {
     if (savedUsername) document.getElementById('f03-nom').value = savedUsername;
     // Init canvas when F03 is shown
@@ -2088,6 +2090,11 @@ async function submitInspection() {
   var date=document.getElementById('insp-date').value, name=document.getElementById('insp-name').value.trim();
   if(name){ savedUsername=name; localStorage.setItem('saved_username', name); }
   if(!date||!name){ toast("Veuillez renseigner la date et l'inspecteur.",true); return; }
+  var uniteEl=document.getElementById('insp-unite');
+  var unite=(uniteEl && document.getElementById('insp-unite-wrap').style.display!=='none') ? String(uniteEl.value||'').trim() : '';
+  if(unite==='__add') unite='';
+  if(currentType==='fermeture' && !unite){ toast("Le numéro d'unité (module) est obligatoire.",true); uniteEl&&uniteEl.focus(); return; }
+  if(currentType==='fermeture'){ var fu=[]; try{ fu=JSON.parse(localStorage.getItem('f03_units')||'[]'); }catch(e){} if(fu.indexOf(unite)<0){ fu.push(unite); localStorage.setItem('f03_units', JSON.stringify(fu)); } }
   var missing=[];
   currentForm.sections.forEach(function(s){ s.items.forEach(function(item,i){ var k=s.id+'_'+i; if(!inspState[k].code) missing.push({key:k,sid:s.id}); }); });
   if(missing.length>0){
@@ -2106,15 +2113,60 @@ async function submitInspection() {
       toast('⚠ Cette inspection contient beaucoup de photos — certaines pourraient ne pas se synchroniser correctement.', true);
     }
   } catch(eSize) {}
-  var payload={id:'INS-'+Date.now().toString(),type:currentType,typeLabel:TYPE_LABELS[currentType],date:date,inspector:name,notes:document.getElementById('insp-notes').value,scores:scores,ncItems:ncItems,items:allItems};
+  var payload={id:'INS-'+Date.now().toString(),type:currentType,typeLabel:TYPE_LABELS[currentType],date:date,inspector:name,notes:document.getElementById('insp-notes').value,scores:scores,ncItems:ncItems,items:allItems,unite:unite};
   var btn=document.getElementById('btn-save-insp'); btn.disabled=true; btn.textContent='Sauvegarde...';
   var ok=await postInsp(payload);
   btn.disabled=false; btn.innerHTML='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M19 21H5a2 2 0 01-2-2V5a2 2 0 012-2h11l5 5v11a2 2 0 01-2 2z"/><polyline points="17 21 17 13 7 13"/><polyline points="7 3 7 8 15 8"/></svg> Sauvegarder l\'inspection';
   toast(ok?'Inspection sauvegardée !':'Sauvegardé localement',!ok); resetInspForm();
 }
 
+// ── Numéro d'unité : appareils (menu déroulant + « Ajouter ») et préparation au transport (module) ──
+function inspUnitesFor(type){
+  var list = ['001'];
+  try { JSON.parse(localStorage.getItem('equip_units_'+type)||'[]').forEach(function(u){ if(list.indexOf(u)<0) list.push(u); }); } catch(e) {}
+  (typeof inspRecords!=='undefined' ? inspRecords : []).forEach(function(r){
+    var u = r && r.type===type && r.unite ? String(r.unite).trim() : '';
+    if (u && list.indexOf(u)<0) list.push(u);
+  });
+  return list.sort(function(a,b){ return a.localeCompare(b,'fr',{numeric:true}); });
+}
+function renderInspUnite(keepValue){
+  var wrap = document.getElementById('insp-unite-wrap'), ctl = document.getElementById('insp-unite-ctl');
+  if (!wrap || !ctl) return;
+  var isEquip = EQUIP_TYPES.indexOf(currentType) >= 0, isTransport = currentType === 'fermeture';
+  wrap.style.display = (isEquip || isTransport) ? 'block' : 'none';
+  if (isEquip) {
+    document.getElementById('insp-unite-label').textContent = 'Numéro d\'unité (appareil)';
+    var last = keepValue || localStorage.getItem('equip_last_'+currentType) || '001';
+    var opts = inspUnitesFor(currentType);
+    if (opts.indexOf(last) < 0) last = opts[0];
+    ctl.innerHTML = '<select id="insp-unite" onchange="inspUniteChanged(this)">'
+      + opts.map(function(u){ return '<option value="'+escHtml(u)+'"'+(u===last?' selected':'')+'>'+escHtml(u)+'</option>'; }).join('')
+      + '<option value="__add">+ Ajouter une unité…</option></select>';
+  } else if (isTransport) {
+    document.getElementById('insp-unite-label').textContent = 'Numéro d\'unité (module) *';
+    var units = []; try { units = JSON.parse(localStorage.getItem('f03_units')||'[]'); } catch(e) {}
+    ctl.innerHTML = '<input type="text" id="insp-unite" list="insp-unite-dl" placeholder="Ex : U-101" autocomplete="off" value="'+escHtml(keepValue||'')+'">'
+      + '<datalist id="insp-unite-dl">' + units.map(function(u){ return '<option value="'+escHtml(u)+'">'; }).join('') + '</datalist>';
+  } else {
+    ctl.innerHTML = '';
+  }
+}
+function inspUniteChanged(sel){
+  if (sel.value !== '__add') { localStorage.setItem('equip_last_'+currentType, sel.value); return; }
+  var u = (prompt('Numéro de la nouvelle unité (ex. : 002) :') || '').trim();
+  if (u) {
+    var list = []; try { list = JSON.parse(localStorage.getItem('equip_units_'+currentType)||'[]'); } catch(e) {}
+    if (list.indexOf(u) < 0) list.push(u);
+    localStorage.setItem('equip_units_'+currentType, JSON.stringify(list));
+    localStorage.setItem('equip_last_'+currentType, u);
+  }
+  renderInspUnite(u || undefined);
+}
+function escHtml(s){ return String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
+
 function resetInspForm() {
-  initInspState(); buildInspForm();
+  initInspState(); buildInspForm(); renderInspUnite();
   document.getElementById('insp-name').value=''; document.getElementById('insp-notes').value='';
   document.getElementById('insp-date').value=new Date().toISOString().split('T')[0];
   updateProgress(); currentForm.sections.forEach(function(s){ updateSectionCount(s.id); });

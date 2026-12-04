@@ -492,19 +492,26 @@ function doPost(e) {
     sheet.appendRow(['id','type','typeLabel','date','inspector','notes','scores','ncItems','timestamp']);
   }
   const rowIndex = sheet.getLastRow() + 1;
-  sheet.appendRow([
-    String(payload.id),
-    payload.type || 'usine',
-    payload.typeLabel || 'Usine de fabrication',
-    String(payload.date),
-    payload.inspector,
-    payload.notes || '',
-    JSON.stringify(payload.scores),
-    JSON.stringify(payload.ncItems),
-    new Date().toISOString()
-  ]);
+  // Colonne « unite » (numéro d'unité : appareil ou module) ajoutée au besoin à la fin des en-têtes
+  var __iHdr = __modHeaders(sheet);
+  if (__iHdr.indexOf('unite') === -1 && __iHdr.indexOf('id') !== -1) { sheet.getRange(1, __iHdr.length + 1).setValue('unite'); __iHdr.push('unite'); }
+  var __iVals = {
+    id: String(payload.id), type: payload.type || 'usine', typeLabel: payload.typeLabel || 'Usine de fabrication',
+    date: String(payload.date), inspector: payload.inspector, notes: payload.notes || '',
+    scores: JSON.stringify(payload.scores), ncItems: JSON.stringify(payload.ncItems),
+    timestamp: new Date().toISOString(), unite: payload.unite || ''
+  };
+  // Chaque valeur va dans la colonne qui porte son nom
+  var __iOk = ['id','type','date','inspector','scores','ncItems'].every(function(k) { return __iHdr.indexOf(k) !== -1; });
+  if (__iOk) {
+    sheet.appendRow(__iHdr.map(function(h) { return Object.prototype.hasOwnProperty.call(__iVals, h) ? __iVals[h] : ''; }));
+  } else {
+    // En-têtes inattendus : ordre historique (l'unité n'est pas enregistrée dans le Sheet, mais va dans le PDF)
+    sheet.appendRow([__iVals.id, __iVals.type, __iVals.typeLabel, __iVals.date, __iVals.inspector, __iVals.notes, __iVals.scores, __iVals.ncItems, __iVals.timestamp]);
+  }
   sheet.getRange(rowIndex, 1).setNumberFormat('@STRING@');
-  sheet.getRange(rowIndex, 4).setNumberFormat('@STRING@');
+  var __iDateCol = __iHdr.indexOf('date') + 1;
+  if (__iDateCol > 0) sheet.getRange(rowIndex, __iDateCol).setNumberFormat('@STRING@');
   __archEnqueue('insp', payload); // Archivage PDF (Archive.gs)
   return ContentService.createTextOutput(JSON.stringify({status:'ok'}))
     .setMimeType(ContentService.MimeType.JSON);
