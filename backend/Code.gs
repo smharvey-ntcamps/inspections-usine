@@ -530,7 +530,7 @@ function onF03Submitted(e) {
       headers.forEach(function(h, i) { data[h] = row[i]; });
       var __mp = __f03MailParts(data);
       var destinataires = __mp.to;
-      MailApp.sendEmail({
+      __mail({
         to: destinataires,
         subject: __mp.subject,
         htmlBody: __mp.html
@@ -677,7 +677,7 @@ function envoyerNotificationCQ(m, v) {
   var __mp = __cqMailParts(m, v);
   var destinataires = __mp.to;
   var phLabel = {avant:'Avant les travaux', pendant:'Pendant les travaux', apres:'Après les travaux'}[v.phase] || v.phase;
-  MailApp.sendEmail({
+  __mail({
     to: destinataires,
     subject: __mp.subject,
     htmlBody: __mp.html
@@ -753,7 +753,7 @@ function __handleAccident(body){
   var __queued = __archEnqueue('accident', { resume: d, pdfBase64: __b64, filename: body.filename, notify: __notify });
   if (!__notify || !__queued) {
     try {
-      MailApp.sendEmail({to:DEST,replyTo:"arierabraso@ntcamps.com",name:"Rapport d’accident – Usine",subject:__subj,htmlBody:__accHtml(d),attachments:[blob]});
+      __mail({to:DEST,replyTo:"arierabraso@ntcamps.com",name:"Rapport d’accident – Usine",subject:__subj,htmlBody:__accHtml(d),attachments:[blob]});
     } catch(__eMail) {
       console.error("Echec envoi courriel accident: " + __eMail);
     }
@@ -831,7 +831,7 @@ function __handleRegistre(data) {
       if (data.pdfBase64) {
         attach.push(Utilities.newBlob(Utilities.base64Decode(data.pdfBase64), 'application/pdf', data.filename || ('Registre_' + e.id + '.pdf')));
       }
-      MailApp.sendEmail({ to: REG_DEST, name: 'Registre d’accidents – Usine', subject: subj,
+      __mail({ to: REG_DEST, name: 'Registre d’accidents – Usine', subject: subj,
         htmlBody: html + '<p style="color:#777;font-size:12px">Le PDF de l’entrée est en pièce jointe.</p>', attachments: attach });
     } catch (err) {
       console.error('Registre : courriel non envoyé', err);

@@ -18,9 +18,12 @@
  * Le traitement se fait en différé (environ 1 minute après l'envoi) pour ne pas ralentir les tablettes.
  * Une erreur ici ne bloque JAMAIS l'enregistrement du formulaire dans le Sheet.
  *
- * Réglages secrets (Projet → Paramètres du projet → Propriétés du script) :
+ * Réglages (Projet → Paramètres du projet → Propriétés du script) :
  *   MS_CLIENT_SECRET : valeur du secret client de l'application Entra « Camps NT Usine – Dépôt PDF »
+ *                      (expire après 24 mois : à renouveler vers novembre 2028)
  *   ARCH_SP_ACTIF    : « oui » pour activer le classement SharePoint (sinon : PDF par courriel seulement)
+ *   ARCH_TEST_DEST   : MODE TEST — si cette propriété existe, TOUS les courriels du script partent à cette adresse,
+ *                      avec un bandeau indiquant le vrai destinataire. Supprimer la propriété pour revenir à la normale.
  */
 
 var ARCH = {
@@ -255,7 +258,7 @@ function __archAlertAdmin(job) {
     }
   } catch (e0) { console.error('Archivage : avis de secours impossible : ' + e0); }
   try {
-    MailApp.sendEmail({
+    __mail({
       to: ARCH.ADMIN,
       name: 'Camps NT – Usine',
       subject: '[Usine] Archivage PDF en échec – ' + (job.filename || job.source),
@@ -624,7 +627,7 @@ function __archMailNc(job, info, pdf, displayPath, spOn) {
     + '<ul style="padding-left:20px">' + list + '</ul>'
     + link
     + '<p style="color:#999;font-size:12px;margin-top:20px">Courriel envoyé automatiquement par l\'application Camps NT – Usine.</p></div>';
-  MailApp.sendEmail({ to: ARCH.FRANCIS, replyTo: ARCH.ADMIN, name: 'Camps NT – Usine', subject: subject, htmlBody: html, attachments: attachments });
+  __mail({ to: ARCH.FRANCIS, replyTo: ARCH.ADMIN, name: 'Camps NT – Usine', subject: subject, htmlBody: html, attachments: attachments });
 }
 
 // Avis aux destinataires habituels (accident : Jeannot et Jimmy ; registre : idem)
@@ -641,7 +644,21 @@ function __archNotify(job, pdf, displayPath) {
   }
   var opt = { to: n.to, name: n.name, subject: n.subject, htmlBody: n.html + block, attachments: attachments };
   if (n.replyTo) opt.replyTo = n.replyTo;
-  MailApp.sendEmail(opt);
+  __mail(opt);
+}
+
+// Envoi de tous les courriels du script (Code.gs et Archive.gs). Gère le mode test (ARCH_TEST_DEST).
+function __mail(opt) {
+  var test = '';
+  try { test = PropertiesService.getScriptProperties().getProperty('ARCH_TEST_DEST') || ''; } catch (e) {}
+  if (test) {
+    var real = [opt.to, opt.cc ? 'cc : ' + opt.cc : '', opt.bcc ? 'cci : ' + opt.bcc : ''].filter(String).join(' ; ');
+    opt.to = test;
+    delete opt.cc; delete opt.bcc;
+    opt.htmlBody = '<div style="background:#FFF4D6;border:1px solid #E0B44C;border-radius:6px;padding:8px 12px;margin-bottom:14px;font-family:Arial,sans-serif;font-size:12px;color:#5A3E00">'
+      + '<b>MODE TEST</b> — en temps normal, ce courriel serait envoyé à : <b>' + __archEsc(real) + '</b></div>' + (opt.htmlBody || '');
+  }
+  return MailApp.sendEmail(opt);
 }
 
 // ════════════════════════════════════════════════════════════
