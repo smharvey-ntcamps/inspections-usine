@@ -305,6 +305,9 @@ function doPost(e) {
   // ── SAUVEGARDE MODULE CQ ──────────────────────────────────
   if (payload.type === 'cq') {
     const m = payload.module;
+    // Verrou : deux sauvegardes simultanées du même module dédoublaient les visites et les PDF
+    var __cqLock = LockService.getScriptLock();
+    try { __cqLock.waitLock(30000); } catch (__eL) {}
     const modSheet = getSheet(CQ_MODULES_SHEET);
     const visSheet = getSheet(CQ_VISITES_SHEET);
     // En-têtes si vides
@@ -380,14 +383,22 @@ function doPost(e) {
     // avec le lien direct vers le PDF ; sinon, avis habituel (différé d'une minute, sans lien).
     var __cqSpOn = false; try { __cqSpOn = __archSpEnabled(); } catch(__eSp) {}
     var __cqNotQueued = [];
+    // Clés des visites déjà archivées : une visite n'est archivée (et annoncée) qu'une seule fois
+    var __cqProps = PropertiesService.getScriptProperties();
+    var __cqKeys = [];
+    try { __cqKeys = JSON.parse(__cqProps.getProperty('cq_arch_keys') || '[]'); } catch (__eK) { __cqKeys = []; }
     if (visits.length > oldVisitCount) {
       visits.slice(oldVisitCount).forEach(function(v) {
+        var __key = String(m.unit).trim() + '|' + (v.phase || '') + '|' + (v.terminatedAt || '');
+        if (__cqKeys.indexOf(__key) !== -1) return;
+        __cqKeys.push(__key);
         var __cqMail = null;
         if (__cqSpOn) { try { __cqMail = __cqMailParts({ unit: m.unit, type: m.type }, v); } catch(__eB) {} }
         var __ok = __archEnqueue('cq', { unit: m.unit, type: m.type, visit: v,
           notify: __cqMail ? { to: __cqMail.to, name: 'Camps NT – Usine', subject: __cqMail.subject, html: __cqMail.html } : null });
         if (!__cqMail || !__ok) __cqNotQueued.push(v);
       });
+      try { __cqProps.setProperty('cq_arch_keys', JSON.stringify(__cqKeys.slice(-300))); } catch (__eS) {}
     }
     // ── NOTIFICATION COURRIEL — Contrôle qualité terminé (différé, comme F03) ──
     try {
@@ -406,6 +417,7 @@ function doPost(e) {
     } catch(errMailCQ) {
       Logger.log('Erreur mise en file notification CQ: ' + errMailCQ.toString());
     }
+    try { __cqLock.releaseLock(); } catch (__eR) {}
 
     return ContentService.createTextOutput(JSON.stringify({status:'ok'}))
       .setMimeType(ContentService.MimeType.JSON);
