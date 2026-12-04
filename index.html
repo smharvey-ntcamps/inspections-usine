@@ -1000,7 +1000,7 @@ const ACC_YN = { temoins:'non', etranger:'non', photos:'non' };
 // Incrémenter cette valeur à chaque publication sur GitHub — permet à
 // l'app d'afficher une bannière "Mettre à jour" chez les gens qui ont
 // déjà la page ouverte, sans qu'ils aient à faire un refresh manuel.
-const APP_VERSION = '2026-12-04-5';
+const APP_VERSION = '2026-12-04-6';
 
 function checkForUpdate(){
   fetch(location.pathname + '?_v=' + Date.now(), {cache:'no-store'})
@@ -2145,13 +2145,36 @@ function renderInspUnite(keepValue){
       + '<option value="__add">+ Ajouter une unité…</option></select>';
   } else if (isTransport) {
     document.getElementById('insp-unite-label').textContent = 'Numéro d\'unité (module) *';
-    var units = []; try { units = JSON.parse(localStorage.getItem('f03_units')||'[]'); } catch(e) {}
-    ctl.innerHTML = '<input type="text" id="insp-unite" list="insp-unite-dl" placeholder="Ex : U-101" autocomplete="off" value="'+escHtml(keepValue||'')+'">'
-      + '<datalist id="insp-unite-dl">' + units.map(function(u){ return '<option value="'+escHtml(u)+'">'; }).join('') + '</datalist>';
+    var mods = inspModuleUnits();
+    if (keepValue && mods.indexOf(keepValue) < 0) mods.unshift(keepValue);
+    ctl.innerHTML = '<select id="insp-unite" onchange="inspModuleChanged(this)">'
+      + '<option value="">— Choisir l\'unité —</option>'
+      + mods.map(function(u){ return '<option value="'+escHtml(u)+'"'+(u===keepValue?' selected':'')+'>'+escHtml(u)+'</option>'; }).join('')
+      + '<option value="__add">+ Ajouter une unité…</option></select>';
   } else {
     ctl.innerHTML = '';
   }
 }
+// Unités de module connues : contrôle qualité, F03 et préparations au transport déjà faites
+function inspModuleUnits(){
+  var set = {};
+  function add(u){ u = String(u||'').trim(); if (u) set[u] = 1; }
+  try { JSON.parse(localStorage.getItem('f03_units')||'[]').forEach(add); } catch(e) {}
+  try { (typeof cqModules!=='undefined' && cqModules.length ? cqModules : JSON.parse(localStorage.getItem('cq_modules')||'[]')).forEach(function(m){ add(m && m.unit); }); } catch(e) {}
+  try { (typeof f03Records!=='undefined' ? f03Records : []).forEach(function(r){ add(r && r.unite); }); } catch(e) {}
+  try { (typeof inspRecords!=='undefined' ? inspRecords : []).forEach(function(r){ if (r && r.type==='fermeture') add(r.unite); }); } catch(e) {}
+  return Object.keys(set).sort(function(a,b){ return a.localeCompare(b,'fr',{numeric:true}); });
+}
+function inspModuleChanged(sel){
+  if (sel.value !== '__add') return;
+  var u = (prompt('Numéro de l\'unité (module), ex. : U-101 :') || '').trim();
+  if (u) {
+    var fu = []; try { fu = JSON.parse(localStorage.getItem('f03_units')||'[]'); } catch(e) {}
+    if (fu.indexOf(u) < 0) { fu.push(u); localStorage.setItem('f03_units', JSON.stringify(fu)); }
+  }
+  renderInspUnite(u || undefined);
+}
+
 function inspUniteChanged(sel){
   if (sel.value !== '__add') { localStorage.setItem('equip_last_'+currentType, sel.value); return; }
   var u = (prompt('Numéro de la nouvelle unité (ex. : 002) :') || '').trim();
