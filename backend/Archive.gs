@@ -164,12 +164,14 @@ function __archRun(job, file) {
   if (!job.number) {
     job.year = info.year;
     job.number = __archNextNumber(info.kind, info.year);
-    job.filename = info.dateIso + '_' + __archPad(job.number) + '_' + ARCH_KINDS[info.kind].code + '_' + __archSlug(info.person || 'Inconnu') + '.pdf';
+    job.filename = (info.unit ? __archSlug(info.unit) + '_' : '') + info.dateIso + '_' + __archPad(job.number) + '_' + ARCH_KINDS[info.kind].code + '_' + __archSlug(info.person || 'Inconnu') + '.pdf';
     save();
   }
   var kindDef = ARCH_KINDS[info.kind];
-  var folderPath = ARCH.SP_ROOT + '/' + job.year + '/' + kindDef.folder;
-  var displayPath = ARCH.SP_SITE_LABEL + ' › ' + ARCH.SP_ROOT + ' › ' + job.year + ' › ' + kindDef.folder + ' › ' + job.filename;
+  var unitFolder = info.unit ? __archFolderName(info.unit) : '';
+  var folderPath = ARCH.SP_ROOT + '/' + job.year + '/' + kindDef.folder + (unitFolder ? '/' + unitFolder : '');
+  var displayPath = ARCH.SP_SITE_LABEL + ' › ' + ARCH.SP_ROOT + ' › ' + job.year + ' › ' + kindDef.folder
+    + (unitFolder ? ' › ' + unitFolder : '') + ' › ' + job.filename;
 
   // b) PDF
   var pdf = __archPdf(job, info);
@@ -291,6 +293,7 @@ function __archDescribe(job) {
     case 'cq':
       var v = d.visit || {};
       r.kind = 'cq'; r.person = v.inspector; r.date = v.date || v.terminatedAt;
+      r.unit = String(d.unit || '').trim(); // classement et nom de fichier par unité de module
       r.ncList = (v.ncItems || []).map(function (n) { return { code: 'NC', text: n.text, note: n.note }; });
       break;
     case 'materiel':
@@ -354,7 +357,7 @@ function __archShell(info, job, body) {
     + '<table><tr>'
     + (logo ? '<td style="width:62px;padding:0"><img src="' + logo + '" style="width:54px"></td>' : '')
     + '<td style="padding:0 0 0 4px"><div class="muted">CAMPS NT · USINE DE FABRICATION MODULAIRE</div>'
-    + '<h1>' + __archEsc(info.label) + '</h1></td>'
+    + '<h1>' + (info.unit ? __archEsc(info.unit) + ' — ' : '') + __archEsc(info.label) + '</h1></td>'
     + '<td style="padding:0;text-align:right;white-space:nowrap"><div style="font-size:15pt;font-weight:bold;color:#D9730D">N° ' + __archPad(job.number) + '</div>'
     + '<div class="muted">' + __archEsc(job.year) + '</div></td>'
     + '</tr></table>'
@@ -604,7 +607,7 @@ function __archSpUpload(folderPath, filename, blob) {
 // ════════════════════════════════════════════════════════════
 function __archMailNc(job, info, pdf, displayPath, spOn) {
   var n = info.ncList.length;
-  var subject = '[Usine] ⚠ ' + n + ' NC – ' + info.label + ' – n° ' + __archPad(job.number) + ' – ' + __archDateShort(info.dateIso);
+  var subject = '[Usine] ⚠ ' + n + ' NC – ' + (info.unit ? info.unit + ' – ' : '') + info.label + ' – n° ' + __archPad(job.number) + ' – ' + __archDateShort(info.dateIso);
   var list = info.ncList.map(function (x) {
     var lab = x.code === 'PC' ? ' <span style="color:#8A5A00">(partiellement conforme)</span>' : '';
     return '<li style="margin:3px 0"><b>' + __archEsc(x.text) + '</b>' + lab + (x.note ? ' : ' + __archEsc(x.note) : '') + '</li>';
@@ -687,6 +690,11 @@ function __archPad(n) { return ('0000' + n).slice(-4); }
 
 function __archSlug(s) {
   return String(s).trim().replace(/[\\\/:*?"<>|#%&{}~]/g, '').replace(/\s+/g, '-').replace(/-+/g, '-').slice(0, 60) || 'Inconnu';
+}
+
+// Nom de dossier SharePoint valide (caractères interdits retirés, pas de point ni d'espace final)
+function __archFolderName(s) {
+  return String(s).replace(/[\\\/:*?"<>|#%]/g, '-').replace(/\s+/g, ' ').trim().replace(/[. ]+$/, '').slice(0, 80) || 'Sans unité';
 }
 
 function __archIsoDate(v) {

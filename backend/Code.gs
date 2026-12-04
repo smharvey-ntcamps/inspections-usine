@@ -640,7 +640,7 @@ function __cqMailParts(m, v) {
   var phLabel = {avant:'Avant les travaux', pendant:'Pendant les travaux', apres:'Après les travaux'}[v.phase] || v.phase;
   var sc = v.scores || {};
   var destinataires = 'mdrolet@ntcamps.com';
-  var sujet = '🔍 Contrôle qualité terminé — ' + m.unit + ' — ' + phLabel;
+  var sujet = '🔍 ' + m.unit + ' — Contrôle qualité terminé — ' + phLabel;
  
   var ncHtml = '';
   if (v.ncItems && v.ncItems.length) {
