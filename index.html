@@ -999,7 +999,7 @@ const ACC_YN = { temoins:'non', etranger:'non', photos:'non' };
 // Incrémenter cette valeur à chaque publication sur GitHub — permet à
 // l'app d'afficher une bannière "Mettre à jour" chez les gens qui ont
 // déjà la page ouverte, sans qu'ils aient à faire un refresh manuel.
-const APP_VERSION = '2026-12-04-1';
+const APP_VERSION = '2026-12-04-2';
 
 function checkForUpdate(){
   fetch(location.pathname + '?_v=' + Date.now(), {cache:'no-store'})
@@ -3621,43 +3621,78 @@ function cqSaveNote(modIdx, phId, itemId, val){
 // photo pour qu'on puisse en mettre plusieurs sans dépasser la limite.
 var CQ_PHOTO_MAX_CHARS = 8000;
 
+// Réduit une photo en JPEG léger (data URL). Lit aussi les photos HEIC/HEIF d'iPhone
+// (convertisseur chargé seulement au besoin) et explique le format en cas d'échec.
+var HEIC2ANY_URL = 'https://cdn.jsdelivr.net/npm/heic2any@0.0.4/dist/heic2any.min.js';
+function cqIsHeic(file){
+  var n = (file && file.name || '').toLowerCase(), t = (file && file.type || '').toLowerCase();
+  return /heic|heif/.test(t) || /\.(heic|heif)$/.test(n);
+}
+function cqLoadHeic2any(cb){
+  if (window.heic2any) return cb(true);
+  var sc = document.createElement('script');
+  sc.src = HEIC2ANY_URL; sc.onload = function(){ cb(!!window.heic2any); }; sc.onerror = function(){ cb(false); };
+  document.head.appendChild(sc);
+}
 function cqCompressImage(file, onDone, onError){
-  var reader = new FileReader();
-  reader.onload = function(e){
-    var img = new Image();
-    img.onload = function(){
-      var maxDim = 360;
-      var w = img.width, h = img.height;
-      if (w > h && w > maxDim) { h = Math.round(h * maxDim / w); w = maxDim; }
-      else if (h >= w && h > maxDim) { w = Math.round(w * maxDim / h); h = maxDim; }
-      var canvas = document.createElement('canvas');
-      canvas.width = w; canvas.height = h;
-      var ctx = canvas.getContext('2d');
-      ctx.drawImage(img, 0, 0, w, h);
-      var quality = 0.55;
-      var dataUrl = canvas.toDataURL('image/jpeg', quality);
-      var tries = 0;
-      while (dataUrl.length > CQ_PHOTO_MAX_CHARS && tries < 4) {
-        quality = Math.max(0.15, quality - 0.12);
-        dataUrl = canvas.toDataURL('image/jpeg', quality);
-        tries++;
-      }
-      if (dataUrl.length > CQ_PHOTO_MAX_CHARS) {
-        // Dernier recours : réduire aussi les dimensions
-        var scale = Math.sqrt(CQ_PHOTO_MAX_CHARS / dataUrl.length);
-        var w2 = Math.max(120, Math.round(w * scale));
-        var h2 = Math.max(90, Math.round(h * scale));
-        canvas.width = w2; canvas.height = h2;
-        ctx.drawImage(img, 0, 0, w2, h2);
-        dataUrl = canvas.toDataURL('image/jpeg', 0.5);
-      }
-      onDone(dataUrl);
-    };
-    img.onerror = onError;
-    img.src = e.target.result;
+  var fail = function(why){
+    try { onError(); } catch(e) {}
+    var ext = ((file && file.name || '').split('.').pop() || '').toUpperCase();
+    setTimeout(function(){
+      toast(why || ('Format de photo non lu' + (ext ? ' (' + ext + ')' : '') + '. Essayez une photo JPEG ou PNG.'), true);
+    }, 50);
   };
-  reader.onerror = onError;
-  reader.readAsDataURL(file);
+  var draw = function(img){
+    var maxDim = 360;
+    var w = img.naturalWidth || img.width, h = img.naturalHeight || img.height;
+    if (!w || !h) return fail();
+    if (w > h && w > maxDim) { h = Math.round(h * maxDim / w); w = maxDim; }
+    else if (h >= w && h > maxDim) { w = Math.round(w * maxDim / h); h = maxDim; }
+    var canvas = document.createElement('canvas');
+    canvas.width = w; canvas.height = h;
+    var ctx = canvas.getContext('2d');
+    ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, w, h); // fond blanc (PNG transparents)
+    ctx.drawImage(img, 0, 0, w, h);
+    var quality = 0.55;
+    var dataUrl = canvas.toDataURL('image/jpeg', quality);
+    var tries = 0;
+    while (dataUrl.length > CQ_PHOTO_MAX_CHARS && tries < 4) {
+      quality = Math.max(0.15, quality - 0.12);
+      dataUrl = canvas.toDataURL('image/jpeg', quality);
+      tries++;
+    }
+    if (dataUrl.length > CQ_PHOTO_MAX_CHARS) {
+      // Dernier recours : réduire aussi les dimensions
+      var scale = Math.sqrt(CQ_PHOTO_MAX_CHARS / dataUrl.length);
+      var w2 = Math.max(120, Math.round(w * scale));
+      var h2 = Math.max(90, Math.round(h * scale));
+      canvas.width = w2; canvas.height = h2;
+      ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, w2, h2);
+      ctx.drawImage(img, 0, 0, w2, h2);
+      dataUrl = canvas.toDataURL('image/jpeg', 0.5);
+    }
+    onDone(dataUrl);
+  };
+  var load = function(blob, onFail){
+    var url = URL.createObjectURL(blob);
+    var img = new Image();
+    img.onload = function(){ try { draw(img); } finally { URL.revokeObjectURL(url); } };
+    img.onerror = function(){ URL.revokeObjectURL(url); onFail(); };
+    img.src = url;
+  };
+  var viaHeic = function(){
+    toast('Conversion de la photo HEIC...');
+    cqLoadHeic2any(function(ok){
+      if (!ok) return fail('Impossible de charger le convertisseur HEIC (connexion ?).');
+      window.heic2any({ blob: file, toType: 'image/jpeg', quality: 0.8 }).then(function(res){
+        load(Array.isArray(res) ? res[0] : res, function(){ fail(); });
+      }).catch(function(){ fail(); });
+    });
+  };
+  if (!file) return fail();
+  if (cqIsHeic(file)) return viaHeic();
+  // Type inconnu ou image illisible par le navigateur : on tente la conversion HEIC avant d'abandonner
+  load(file, function(){ if (!file.type || /octet-stream/.test(file.type)) viaHeic(); else fail(); });
 }
 
 function cqPhotoSelected(modIdx, phId, itemId, inputEl){
