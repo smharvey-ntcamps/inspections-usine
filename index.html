@@ -1000,7 +1000,7 @@ const ACC_YN = { temoins:'non', etranger:'non', photos:'non' };
 // Incrémenter cette valeur à chaque publication sur GitHub — permet à
 // l'app d'afficher une bannière "Mettre à jour" chez les gens qui ont
 // déjà la page ouverte, sans qu'ils aient à faire un refresh manuel.
-const APP_VERSION = '2026-12-04-6';
+const APP_VERSION = '2026-12-04-7';
 
 function checkForUpdate(){
   fetch(location.pathname + '?_v=' + Date.now(), {cache:'no-store'})
@@ -1472,24 +1472,19 @@ async function submitAccident(){
       subject: "Rapport d'accident – Usine – " + data.prenom + ' ' + data.nom + ' (' + (data.date||'') + ')',
       resume: data
     };
-    // Télécharge une copie locale immédiatement (sauvegarde / impression / signature)
-    try {
-      var blob = new Blob([pdfBytes], {type:'application/pdf'});
-      var url = URL.createObjectURL(blob);
-      var a = document.createElement('a'); a.href=url; a.download=fname; document.body.appendChild(a); a.click(); a.remove();
-      setTimeout(function(){ URL.revokeObjectURL(url); }, 4000);
-    } catch(e){}
-    // Envoi au backend courriel (fire-and-forget, comme les inspections)
+    // Envoi au serveur (fire-and-forget, comme les inspections). Le PDF est classé dans SharePoint :
+    // plus de téléchargement automatique sur l'appareil, sauf si l'envoi échoue (copie de secours).
     btn.innerHTML = 'Envoi du courriel...';
     var sent = true;
     if(ACCIDENT_API && ACCIDENT_API.indexOf('REPLACE_')===-1){
       try { await fetch(ACCIDENT_API, {method:'POST', mode:'no-cors', body: JSON.stringify(payload)}); }
       catch(e){ sent = false; }
     } else { sent = false; }
+    if(!sent) accDownloadCopy(pdfBytes, fname);
     // Journal local
     try { var log = JSON.parse(localStorage.getItem('accident_log')||'[]'); log.unshift({t:Date.now(), data:data, sent:sent}); localStorage.setItem('accident_log', JSON.stringify(log)); } catch(e){}
-    if(sent){ toast('✅ Rapport envoyé aux responsables. Une copie a été téléchargée.'); resetAccident(); }
-    else { toast('⚠ PDF téléchargé. Envoi courriel non configuré — transmettez la copie manuellement.', true); }
+    if(sent){ toast('✅ Rapport envoyé aux responsables. Le PDF sera classé dans SharePoint.'); resetAccident(); }
+    else { toast('⚠ Envoi impossible (réseau ?). Le PDF a été téléchargé : transmettez-le manuellement.', true); }
   } catch(err){
     console.log('Erreur rapport accident:', err);
     toast('❌ Erreur lors de la génération du PDF : ' + err.message, true);
@@ -1610,12 +1605,6 @@ async function submitRegistre(){
   try {
     var pdfBytes = await regBuildPdf(data);
     var fname = 'Registre_' + data.id + '_' + (data.secouruNom||'').replace(/[^A-Za-z0-9]/g,'') + '.pdf';
-    // Copie locale immédiate
-    try {
-      var blob = new Blob([pdfBytes], {type:'application/pdf'}); var url = URL.createObjectURL(blob);
-      var a = document.createElement('a'); a.href=url; a.download=fname; document.body.appendChild(a); a.click(); a.remove();
-      setTimeout(function(){ URL.revokeObjectURL(url); }, 4000);
-    } catch(e){}
     btn.innerHTML = 'Envoi...';
     var payload = {
       action:'registre', filename: fname, pdfBase64: accBytesToBase64(pdfBytes),
@@ -1625,8 +1614,9 @@ async function submitRegistre(){
     var sent = true;
     try { await fetch(REG_API, {method:'POST', mode:'no-cors', body: JSON.stringify(payload)}); }
     catch(e){ sent = false; }
+    if(!sent) accDownloadCopy(pdfBytes, fname); // copie de secours seulement si l'envoi échoue
     try { var log = JSON.parse(localStorage.getItem('registre_log')||'[]'); log.unshift({t:Date.now(), data:data, sent:sent}); localStorage.setItem('registre_log', JSON.stringify(log.slice(0,30))); } catch(e){}
-    if(sent){ toast('✅ Entrée ajoutée au registre. Une copie PDF a été téléchargée.'); resetRegistre(); }
+    if(sent){ toast('✅ Entrée ajoutée au registre. Le PDF sera classé dans SharePoint.'); resetRegistre(); }
     else { toast('⚠ Envoi impossible (réseau ?). Le PDF a été téléchargé : transmettez-le manuellement.', true); }
   } catch(err){
     console.log('Erreur registre :', err);
@@ -1637,6 +1627,15 @@ async function submitRegistre(){
 }
 
 // ── PDF d'une entrée (mise en page du registre Camps NT, Lettre US paysage) ──
+// Copie PDF de secours sur l'appareil (seulement si l'envoi au serveur échoue)
+function accDownloadCopy(pdfBytes, fname){
+  try {
+    var blob = new Blob([pdfBytes], {type:'application/pdf'}); var url = URL.createObjectURL(blob);
+    var a = document.createElement('a'); a.href=url; a.download=fname; document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(function(){ URL.revokeObjectURL(url); }, 4000);
+  } catch(e){}
+}
+
 function regPdfSafe(s){
   // Helvetica standard (WinAnsi) : remplace les caractères non imprimables (émojis, etc.)
   var ok = '’‘“”–—…•€ŒœŠšŽžŸ·«»°';
