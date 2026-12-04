@@ -999,7 +999,7 @@ const ACC_YN = { temoins:'non', etranger:'non', photos:'non' };
 // Incrémenter cette valeur à chaque publication sur GitHub — permet à
 // l'app d'afficher une bannière "Mettre à jour" chez les gens qui ont
 // déjà la page ouverte, sans qu'ils aient à faire un refresh manuel.
-const APP_VERSION = '2026-12-04-2';
+const APP_VERSION = '2026-12-04-3';
 
 function checkForUpdate(){
   fetch(location.pathname + '?_v=' + Date.now(), {cache:'no-store'})
@@ -3796,6 +3796,17 @@ function cqTerminerPhase(phId){
   // Construire le snapshot de cette phase
   var m=cqModules[cqCurrent];
   var ph=CQ_PHASES.find(function(p){ return p.id===phId; });
+
+  // Chaque « Terminer » crée un contrôle (PDF + courriels) : bloquer le double clic
+  // et demander confirmation si cette phase a déjà été terminée
+  var prevVisits=(m.visits||[]).filter(function(v){ return v.phase===phId; });
+  var lastVisit=prevVisits[prevVisits.length-1];
+  if(lastVisit){
+    var lastMs=Date.parse(lastVisit.terminatedAt||'')||0;
+    if(Date.now()-lastMs < 2*60*1000){ toast('✓ Ce contrôle vient déjà d\'être terminé et enregistré.'); return; }
+    var lastTxt=lastMs ? new Date(lastMs).toLocaleString('fr-CA',{dateStyle:'long',timeStyle:'short'}) : '';
+    if(!confirm('La phase « '+(ph?ph.title:phId)+' » a déjà été terminée'+(lastTxt?' le '+lastTxt:'')+'.\n\nEnregistrer un NOUVEAU contrôle pour cette phase ? (nouveau PDF et nouveaux courriels)')) return;
+  }
   var globalPhotos=(m.sigs[phId]&&m.sigs[phId].photos)||[];
   var scores={C:0,NC:0,NA:0,REV:0};
   var total=0;
