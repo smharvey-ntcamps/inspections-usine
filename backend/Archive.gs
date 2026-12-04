@@ -169,7 +169,7 @@ function __archRun(job, file) {
   if (!job.number) {
     job.year = info.year;
     job.number = __archNextNumber(info.kind, info.year);
-    job.filename = (info.prefix ? __archSlug(info.prefix) + '_' : '') + info.dateIso + '_' + __archPad(job.number) + '_' + (info.code || ARCH_KINDS[info.kind].code) + '_' + __archSlug(info.person || 'Inconnu') + '.pdf';
+    job.filename = (info.prefix ? __archSlug(info.prefix) + '_' : '') + info.dateIso + '_' + __archPad(job.number) + '_' + (info.code || ARCH_KINDS[info.kind].code) + (info.codeUnit ? '_' + __archSlug(info.codeUnit) : '') + '_' + __archSlug(info.person || 'Inconnu') + '.pdf';
     save();
   }
   var kindDef = ARCH_KINDS[info.kind];
@@ -291,9 +291,9 @@ function __archDescribe(job) {
       if (!ARCH_KINDS[r.kind]) r.kind = 'insp_usine';
       r.person = d.inspector; r.date = d.date;
       if (d.unite) {
-        r.prefix = String(d.unite).trim();
-        if (d.type === 'fermeture') r.group = r.prefix;            // un dossier par module
-        else r.titleSuffix = ' — unité ' + r.prefix;               // appareils : unité dans le titre
+        var __u = String(d.unite).trim();
+        if (d.type === 'fermeture') { r.prefix = r.group = __u; }  // module : unité en tête, un dossier par module
+        else { r.codeUnit = __u; r.titleSuffix = ' — unité ' + __u; } // appareil : unité après le type (…_Inspection-chariot_001_…)
       }
       r.ncList = (d.ncItems || []).filter(function (n) { return n.code === 'NC' || n.code === 'PC'; })
         .map(function (n) { return { code: n.code, text: n.item, section: n.section, note: n.corr }; });
@@ -770,7 +770,7 @@ function __archEsc(s) { return String(s == null ? '' : s).replace(/&/g, '&amp;')
 function __archPad(n) { return ('0000' + n).slice(-4); }
 
 function __archSlug(s) {
-  return String(s).trim().replace(/[\\\/:*?"<>|#%&{}~]/g, '').replace(/\s+/g, '-').replace(/-+/g, '-').slice(0, 60) || 'Inconnu';
+  return String(s).trim().replace(/[\\\/:*?"<>|#%&{}~]/g, '').replace(/\s+/g, '-').replace(/-+/g, '-').slice(0, 60).replace(/[.\-]+$/, '') || 'Inconnu';
 }
 
 // Nom de dossier SharePoint valide (caractères interdits retirés, pas de point ni d'espace final)

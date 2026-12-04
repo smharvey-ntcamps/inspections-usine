@@ -323,3 +323,47 @@ function __rpBilanSiTermine() {
     + '<p>Le détail est dans l\'onglet « ' + ARCH.LOG_SHEET + ' » du Google Sheet.</p></div>';
   __mail({ to: ARCH.ADMIN, subject: '[Usine] Reprise des formulaires terminée', htmlBody: html });
 }
+
+// ════════════════════════════════════════════════════════════
+// 4. RENOMMAGE des PDF d'appareils déjà classés : « 001_2026-06-18_0001_Inspection-chariot_M.D.pdf »
+//    devient « 2026-06-18_0001_Inspection-chariot_001_M.D.pdf » (dossiers 03 à 06). Le journal est mis à jour.
+// ════════════════════════════════════════════════════════════
+function __archRenommerAppareils() {
+  var driveId = __archDriveId();
+  var kinds = ['insp_chariot', 'insp_faresin', 'insp_ciseau', 'insp_transit'];
+  var years = RP.YEARS_TO_CLEAN;
+  var re = /^([^_]+)_(\d{4}-\d{2}-\d{2})_(\d{4})_(Inspection-[^_]+)_(.+\.pdf)$/;
+  var log = SpreadsheetApp.openById(SHEET_ID).getSheetByName(ARCH.LOG_SHEET);
+  var logData = (log && log.getLastRow() > 1) ? log.getRange(2, 7, log.getLastRow() - 1, 3).getValues() : [];
+  var renamed = 0, errors = [];
+  years.forEach(function (y) {
+    kinds.forEach(function (k) {
+      var folder = ARCH.SP_ROOT + '/' + y + '/' + ARCH_KINDS[k].folder;
+      var url = '/drives/' + driveId + '/root:/' + __archEncPath(folder) + ':/children?$select=id,name,webUrl&$top=200';
+      while (url) {
+        var res = __archGraph('get', url);
+        if (res.code === 404) break;
+        if (res.code !== 200) { errors.push(folder + ' : ' + res.code); break; }
+        (res.json.value || []).forEach(function (it) {
+          var m = re.exec(it.name);
+          if (!m) return;
+          var nouveau = (m[2] + '_' + m[3] + '_' + m[4] + '_' + m[1] + '_' + m[5]).replace(/\.+\.pdf$/, '.pdf');
+          var p = __archGraph('patch', '/drives/' + driveId + '/items/' + it.id, JSON.stringify({ name: nouveau }));
+          if (p.code !== 200) { errors.push(it.name + ' : ' + p.code); return; }
+          renamed++;
+          for (var i = 0; i < logData.length; i++) {
+            if (logData[i][0] === it.name) {
+              logData[i][0] = nouveau;
+              logData[i][1] = String(logData[i][1]).replace(it.name, nouveau);
+              logData[i][2] = p.json.webUrl || logData[i][2];
+            }
+          }
+        });
+        var next = res.json['@odata.nextLink'];
+        url = next ? next.replace('https://graph.microsoft.com/v1.0', '') : null;
+      }
+    });
+  });
+  if (logData.length) log.getRange(2, 7, logData.length, 3).setValues(logData);
+  console.log('Renommage terminé : ' + renamed + ' PDF renommés.' + (errors.length ? ' Erreurs : ' + errors.join(' ; ') : ''));
+}
