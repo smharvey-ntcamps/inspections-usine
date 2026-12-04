@@ -190,9 +190,10 @@ function doGet(e) {
     const statut = String(e.parameter.statut).trim();
     const sheet = getSheet(MOD_SHEET);
     const lastRow = sheet.getLastRow();
+    const statutCol = __modHeaders(sheet).indexOf('statut') + 1 || 10;
     for (let i = 2; i <= lastRow; i++) {
       if (String(sheet.getRange(i, 1).getDisplayValue()).trim() === id) {
-        sheet.getRange(i, 10).setValue(statut);
+        sheet.getRange(i, statutCol).setValue(statut);
         break;
       }
     }
@@ -438,24 +439,20 @@ function doPost(e) {
   if (payload.type === 'f03') {
     const sheet = getSheet(MOD_SHEET);
     if (sheet.getLastRow() === 0) {
-      sheet.appendRow(['id','date','nom','unite','page','elements','description','schema','timestamp','statut','photo']);
+      sheet.appendRow(['id','date','nom','unite','page','elements','description','schema','photo','timestamp','statut']);
     }
-    // Colonne « photo » (K) : la photo n'était pas conservée auparavant
-    if (String(sheet.getRange(1, 11).getValue()).trim() !== 'photo') { sheet.getRange(1, 11).setValue('photo'); }
+    // Chaque valeur va dans la colonne qui porte son nom (l'onglet a une colonne « photo » en I)
+    const __f03Vals = {
+      id: String(payload.id), date: String(payload.date), nom: payload.nom,
+      unite: payload.unite || '', page: payload.page || '',
+      elements: JSON.stringify(payload.elements), description: payload.description,
+      schema: (payload.schema && String(payload.schema).length < 49000) ? payload.schema : '',
+      photo: (payload.photo && String(payload.photo).length < 49000) ? payload.photo : '',
+      timestamp: new Date().toISOString(), statut: 'attente'
+    };
+    const __f03Hdr = __modHeaders(sheet);
     const rowIndex = sheet.getLastRow() + 1;
-    sheet.appendRow([
-      String(payload.id),
-      String(payload.date),
-      payload.nom,
-      payload.unite || '',
-      payload.page || '',
-      JSON.stringify(payload.elements),
-      payload.description,
-      payload.schema || '',
-      new Date().toISOString(),
-      'attente',
-      (payload.photo && String(payload.photo).length < 49000) ? payload.photo : ''
-    ]);
+    sheet.appendRow(__f03Hdr.map(function(h) { return Object.prototype.hasOwnProperty.call(__f03Vals, h) ? __f03Vals[h] : ''; }));
     sheet.getRange(rowIndex, 1).setNumberFormat('@STRING@');
     sheet.getRange(rowIndex, 2).setNumberFormat('@STRING@');
     // Archivage PDF (Archive.gs). Quand SharePoint est actif, l'avis à Michael part après le classement,
@@ -549,6 +546,14 @@ function onF03Submitted(e) {
  
 
 // Courriel F03 (Michael Drolet) — utilisé par onF03Submitted et par l'archivage (lien SharePoint)
+// En-têtes de l'onglet Modifications (lignes vides de la ligne 1 ignorées à la fin)
+function __modHeaders(sheet) {
+  var n = Math.max(sheet.getLastColumn(), 1);
+  var h = sheet.getRange(1, 1, 1, n).getValues()[0].map(function(x) { return String(x).trim(); });
+  while (h.length && !h[h.length - 1]) h.pop();
+  return h;
+}
+
 function __f03MailParts(data) {
   var elements = '';
   if (Array.isArray(data['elements'])) { elements = data['elements'].join(' · '); }
