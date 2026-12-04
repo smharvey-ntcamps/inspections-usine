@@ -1000,7 +1000,7 @@ const ACC_YN = { temoins:'non', etranger:'non', photos:'non' };
 // Incrémenter cette valeur à chaque publication sur GitHub — permet à
 // l'app d'afficher une bannière "Mettre à jour" chez les gens qui ont
 // déjà la page ouverte, sans qu'ils aient à faire un refresh manuel.
-const APP_VERSION = '2026-12-04-4';
+const APP_VERSION = '2026-12-04-5';
 
 function checkForUpdate(){
   fetch(location.pathname + '?_v=' + Date.now(), {cache:'no-store'})
@@ -3848,6 +3848,20 @@ function cqTerminerPhase(phId){
   // Construire le snapshot de cette phase
   var m=cqModules[cqCurrent];
   var ph=CQ_PHASES.find(function(p){ return p.id===phId; });
+
+  // Tous les items doivent avoir une réponse avant de terminer (comme les inspections)
+  var cqMissing=[], cqPending=0;
+  (ph?ph.sections:[]).forEach(function(sec){ sec.items.forEach(function(item){
+    var cv=(m.items[phId+'_'+item.id]||{}).code;
+    if(!cv) cqMissing.push(item.id); else if(cv==='REV') cqPending++;
+  }); });
+  if(cqMissing.length){
+    cqMissing.forEach(function(id){ var el=document.getElementById('cqi_'+phId+'_'+id); if(el){ el.style.background='var(--red-light)'; el.style.borderLeft='3px solid var(--red)'; setTimeout(function(){ el.style.background=''; el.style.borderLeft=''; },4000); } });
+    var firstEl=document.getElementById('cqi_'+phId+'_'+cqMissing[0]); if(firstEl) firstEl.scrollIntoView({behavior:'smooth',block:'center'});
+    toast(cqMissing.length+' item'+(cqMissing.length>1?'s':'')+' sans réponse — surligné'+(cqMissing.length>1?'s':'')+' en rouge. Répondez C, NC, N/A ou ⏸ avant de terminer.',true);
+    return;
+  }
+  if(cqPending && !confirm(cqPending+' item'+(cqPending>1?'s sont marqués':' est marqué')+' ⏸ (à vérifier plus tard). '+(cqPending>1?'Ils apparaîtront':'Il apparaîtra')+' comme « Pas vérifié » dans le PDF.\n\nTerminer le contrôle quand même ?')) return;
 
   // Chaque « Terminer » crée un contrôle (PDF + courriels) : bloquer le double clic
   // et demander confirmation si cette phase a déjà été terminée
